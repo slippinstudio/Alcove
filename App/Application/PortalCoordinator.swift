@@ -109,7 +109,8 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                         portals: reflowablePortals,
                         referenceFrames: Dictionary(
                             uniqueKeysWithValues: reflowablePortals.map { ($0.id, $0.frame) }
-                        )
+                        ),
+                        preserveHomeDisplay: true
                     )
                 } else {
                     restoredSizePlan = nil
@@ -128,11 +129,8 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                 }
                 portals[index].updateBackgroundStyle(portalAppearance.backgroundStyle)
                 if let frame = restoredSizePlan?[portals[index].id],
-                   let currentSnapshot {
-                    let display = try LegacyFrameDisplayResolver.resolve(
-                        frame: frame,
-                        in: currentSnapshot
-                    )
+                   let currentSnapshot,
+                   let display = currentSnapshot.display(with: portals[index].placement.homeDisplay) {
                     if frame != portals[index].frame {
                         try portals[index].recordUserPlacement(frame: frame, display: display)
                     }
@@ -307,6 +305,23 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
 
     func occupiedPortalFrames() -> [NSRect] {
         runtimePortalFrames(excluding: nil)
+    }
+
+    func exportablePortals() -> [Portal] {
+        guard case .success(let snapshot) = displaySnapshotProvider() else {
+            return portalStates
+        }
+        let primary = snapshot.primaryDescriptor
+        return portalStates.map { portal in
+            guard let runtimeFrame = spacingLayoutBaseFrames[portal.id]
+                ?? windows[portal.id]?.presentedFrame,
+                  runtimeFrame != portal.frame else {
+                return portal
+            }
+            var copy = portal
+            try? copy.recordUserPlacement(frame: runtimeFrame, display: primary)
+            return copy
+        }
     }
 
     func repairPanelPositions() async throws -> Int {
@@ -1420,7 +1435,8 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
         iconSize: IconSize,
         spacing: CGFloat,
         portals: [Portal]? = nil,
-        referenceFrames: [PortalID: NSRect]? = nil
+        referenceFrames: [PortalID: NSRect]? = nil,
+        preserveHomeDisplay: Bool = false
     ) -> [PortalID: NSRect]? {
         var entries: [PortalLayoutPlanner.IconSizeEntry] = []
         for portal in portals ?? portalStates {
@@ -1431,7 +1447,8 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
             entries.append(.init(
                 id: portal.id,
                 gridCapacity: portal.gridCapacity,
-                referenceFrame: currentFrame
+                referenceFrame: currentFrame,
+                displayIdentity: preserveHomeDisplay ? portal.placement.homeDisplay : nil
             ))
         }
         return PortalLayoutPlanner.iconSizePlan(

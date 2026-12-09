@@ -12,6 +12,19 @@ enum PortalLayoutPlanner {
         let id: PortalID
         let gridCapacity: GridCapacity
         let referenceFrame: NSRect
+        let displayIdentity: DisplayIdentity?
+
+        init(
+            id: PortalID,
+            gridCapacity: GridCapacity,
+            referenceFrame: NSRect,
+            displayIdentity: DisplayIdentity? = nil
+        ) {
+            self.id = id
+            self.gridCapacity = gridCapacity
+            self.referenceFrame = referenceFrame
+            self.displayIdentity = displayIdentity
+        }
     }
 
     static func spacingPlan(
@@ -64,10 +77,11 @@ enum PortalLayoutPlanner {
         )]] = [:]
 
         for entry in entries {
-            guard let display = try? LegacyFrameDisplayResolver.resolve(
-                frame: entry.referenceFrame,
-                in: snapshot
-            ) else {
+            guard let display = entry.displayIdentity.flatMap({ snapshot.display(with: $0) })
+                ?? (try? LegacyFrameDisplayResolver.resolve(
+                    frame: entry.referenceFrame,
+                    in: snapshot
+                )) else {
                 return nil
             }
             let contentSize = PortalViewController.contentSize(
