@@ -153,6 +153,25 @@ final class FolderAccessTests: XCTestCase {
         }
     }
 
+    func testSymlinkedMappedRootItselfIsRejected() async throws {
+        try await withTemporaryDirectory { root in
+            let originalRoot = root.appendingPathComponent("mapped", isDirectory: true)
+            let outside = root.appendingPathComponent("outside", isDirectory: true)
+            try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: false)
+            try FileManager.default.createSymbolicLink(at: originalRoot, withDestinationURL: outside)
+
+            let validator = FolderLocationValidator()
+            do {
+                _ = try await validator.validate(originalRoot, within: originalRoot)
+                XCTFail("Mapped root replaced by a symlink must be rejected")
+            } catch let error as FolderAccessError {
+                guard case .folderReplaced = error else {
+                    return XCTFail("Expected folderReplaced, got \(error)")
+                }
+            }
+        }
+    }
+
     func testRootErrorsKeepNSErrorMetadata() async throws {
         let missing = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent(UUID().uuidString)

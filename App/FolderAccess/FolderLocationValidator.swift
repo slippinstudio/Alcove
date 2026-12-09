@@ -84,6 +84,12 @@ struct FolderLocationValidator {
     ) throws -> URL {
         let resolvedURL = url.resolvingSymlinksInPath().standardizedFileURL
         if let mappedRoot {
+            let mappedRootAttributes = try? FileManager.default.attributesOfItem(
+                atPath: mappedRoot.standardizedFileURL.path
+            )
+            if mappedRootAttributes?[.type] as? FileAttributeType == .typeSymbolicLink {
+                throw FolderAccessError.folderReplaced(url: url.standardizedFileURL)
+            }
             let resolvedMappedRoot = mappedRoot.resolvingSymlinksInPath().standardizedFileURL
             guard Self.isContained(resolvedURL, within: resolvedMappedRoot) else {
                 throw FolderAccessError.folderReplaced(url: url.standardizedFileURL)
