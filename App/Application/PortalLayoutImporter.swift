@@ -65,16 +65,33 @@ struct PortalLayoutImporter {
             desiredFrames.append(frame)
         }
 
-        guard let reflowedFrames = try PortalFrameReflow.reflowedFrames(
-            desiredFrames,
-            visibleFrame: display.visibleFrame,
-            minimumGap: spacing
-        ) else {
-            throw PortalCoordinatorError.placementUnavailable
+        let allDesiredFramesValid = try desiredFrames.indices.allSatisfy { index in
+            let otherFrames = desiredFrames.enumerated().compactMap { otherIndex, otherFrame in
+                otherIndex == index ? nil : otherFrame
+            }
+            return try PortalFrameConstraints.isValidPlacement(
+                frame: desiredFrames[index],
+                visibleFrame: visibleFrame,
+                otherPortalFrames: otherFrames,
+                minimumGap: spacing
+            )
+        }
+        let resolvedFrames: [NSRect]
+        if allDesiredFramesValid {
+            resolvedFrames = desiredFrames
+        } else {
+            guard let reflowedFrames = try PortalFrameReflow.reflowedFrames(
+                desiredFrames,
+                visibleFrame: visibleFrame,
+                minimumGap: spacing
+            ) else {
+                throw PortalCoordinatorError.placementUnavailable
+            }
+            resolvedFrames = reflowedFrames
         }
         for index in portals.indices {
             try portals[index].recordUserPlacement(
-                frame: reflowedFrames[index],
+                frame: resolvedFrames[index],
                 display: display
             )
         }
