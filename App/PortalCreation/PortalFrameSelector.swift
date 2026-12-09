@@ -137,6 +137,7 @@ private final class PortalCreationOverlayController: NSWindowController {
     }
 
     func present() {
+        NSApplication.shared.activate()
         window?.makeKeyAndOrderFront(nil)
         window?.makeFirstResponder(window?.contentView)
     }
@@ -396,25 +397,69 @@ final class PortalCreationOverlayView: NSView {
     @discardableResult
     func selectDefaultFrame() -> Bool {
         let center = CGPoint(x: visibleFrame.midX, y: visibleFrame.midY)
-        let halfWidth = grid.minimumSize.width / 2
-        let halfHeight = grid.minimumSize.height / 2
-        do {
-            selectedRectangle = try CreationGeometry.rectangle(
-                mouseDown: CGPoint(x: center.x - halfWidth, y: center.y - halfHeight),
-                currentPoint: CGPoint(x: center.x + halfWidth, y: center.y + halfHeight),
-                visibleFrame: selectionBounds,
-                grid: grid
-            )
-            guard let selectedRectangle, isValidPlacement(selectedRectangle.frame) else {
-                needsDisplay = true
-                return false
-            }
-            finish(selectedRectangle)
+        if let centered = defaultRectangle(around: center),
+           isValidPlacement(centered.frame) {
+            selectedRectangle = centered
+            finish(centered)
             return true
-        } catch {
-            finish(nil)
-            return false
         }
+        if let fallback = firstAvailableDefaultRectangle() {
+            selectedRectangle = fallback
+            finish(fallback)
+            return true
+        }
+        selectedRectangle = defaultRectangle(around: center)
+        needsDisplay = true
+        return false
+    }
+
+    private func firstAvailableDefaultRectangle() -> CreationRectangle? {
+        let size = grid.minimumSize
+        let bounds = selectionBounds
+        guard bounds.width >= size.width, bounds.height >= size.height else {
+            return nil
+        }
+
+        let maxOriginX = bounds.maxX - size.width
+        let maxOriginY = bounds.maxY - size.height
+        var candidateXs: [CGFloat] = [
+            bounds.minX,
+            visibleFrame.midX - size.width / 2,
+            maxOriginX,
+        ]
+        var candidateYs: [CGFloat] = [
+            maxOriginY,
+            visibleFrame.midY - size.height / 2,
+            bounds.minY,
+        ]
+        for frame in occupiedFrames {
+            candidateXs.append(frame.maxX + spacing)
+            candidateXs.append(frame.minX - spacing - size.width)
+            candidateYs.append(frame.minY - spacing - size.height)
+            candidateYs.append(frame.maxY + spacing)
+        }
+
+        let sortedXs = Array(Set(candidateXs))
+            .filter { $0 >= bounds.minX && $0 <= maxOriginX }
+            .sorted()
+        let sortedYs = Array(Set(candidateYs))
+            .filter { $0 >= bounds.minY && $0 <= maxOriginY }
+            .sorted(by: >)
+
+        for y in sortedYs {
+            for x in sortedXs {
+                guard let candidate = try? CreationGeometry.rectangle(
+                    mouseDown: CGPoint(x: x, y: y),
+                    currentPoint: CGPoint(x: x + size.width, y: y + size.height),
+                    visibleFrame: bounds,
+                    grid: grid
+                ), isValidPlacement(candidate.frame) else {
+                    continue
+                }
+                return candidate
+            }
+        }
+        return nil
     }
 
     func updateCornerRadius(_ cornerRadius: CGFloat) {

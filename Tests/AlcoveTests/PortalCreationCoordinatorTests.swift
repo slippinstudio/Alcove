@@ -147,6 +147,39 @@ final class PortalCreationCoordinatorTests: XCTestCase {
         XCTAssertFalse(didComplete)
     }
 
+    @MainActor
+    func testCreationOverlayFindsNextAvailableDefaultFrameWhenCenterIsOccupied() throws {
+        let visibleFrame = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let grid = try CreationGrid(metrics: GridMetrics(iconSize: .medium))
+        let probe = PortalCreationOverlayView(
+            screenFrame: visibleFrame,
+            visibleFrame: visibleFrame,
+            grid: grid
+        )
+        var centerFrame: NSRect?
+        probe.onCompletion = { centerFrame = $0?.frame }
+        XCTAssertTrue(probe.selectDefaultFrame())
+        let occupied = try XCTUnwrap(centerFrame)
+
+        let overlay = PortalCreationOverlayView(
+            screenFrame: visibleFrame,
+            visibleFrame: visibleFrame,
+            grid: grid,
+            occupiedFrames: [occupied]
+        )
+        var secondSelection: PortalFrameSelection?
+        overlay.onCompletion = { secondSelection = $0 }
+
+        XCTAssertTrue(overlay.selectDefaultFrame())
+        let secondFrame = try XCTUnwrap(secondSelection?.frame)
+        XCTAssertTrue(try PortalFrameConstraints.isValidPlacement(
+            frame: secondFrame,
+            visibleFrame: visibleFrame,
+            otherPortalFrames: [occupied],
+            minimumGap: PortalFrameConstraints.defaultMinimumGap
+        ))
+    }
+
     func testCreationSkeletonMatchesPortalSectionsAndUsesCompleteTiles() throws {
         let grid = try CreationGrid(metrics: GridMetrics(iconSize: .medium))
         let frame = NSRect(x: 20, y: 30, width: 500, height: 360)
