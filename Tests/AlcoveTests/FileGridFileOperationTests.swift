@@ -577,6 +577,142 @@ extension FileGridViewControllerTests {
         XCTAssertEqual(completedCount, 0)
     }
 
+    @MainActor
+    func testSameDirectoryTabSwitchIgnoresStaleAsyncCompressionCompletion() async throws {
+        let compressor = SuspendedFileCompressor()
+        let controller = FileGridViewController(fileCompressor: compressor)
+        controller.loadView()
+        let sharedDir = URL(fileURLWithPath: "/tmp/shared-dir")
+        let item = FileItem(
+            url: sharedDir.appendingPathComponent("shared.txt"),
+            name: "shared.txt",
+            isDirectory: false,
+            isHidden: false
+        )
+        let firstTabID = FolderTabID()
+        let secondTabID = FolderTabID()
+        controller.updateDropDestination(sharedDir, tabID: firstTabID)
+        controller.setItems([item])
+        controller.handleClick(index: 0, modifiers: [])
+
+        var selectionChanges: [[URL]] = []
+        var completedCount = 0
+        controller.onSelectionChanged = { selectionChanges.append($0) }
+        controller.onFileOperationCompleted = { completedCount += 1 }
+
+        let menu = try XCTUnwrap(controller.contextMenu(forItemAt: 0))
+        performMenuItem(titled: localized("portal.files.compress"), in: menu)
+        await compressor.waitUntilStarted()
+
+        controller.updateDropDestination(sharedDir, tabID: secondTabID)
+        controller.setItems([])
+        controller.setItems([item])
+        selectionChanges.removeAll()
+
+        compressor.resume(with: sharedDir.appendingPathComponent("shared.txt.zip"))
+        for _ in 0..<50 {
+            await Task.yield()
+        }
+
+        XCTAssertTrue(controller.selectionState.selectedIDs.isEmpty)
+        XCTAssertTrue(selectionChanges.isEmpty)
+        XCTAssertEqual(completedCount, 0)
+    }
+
+    @MainActor
+    func testDirectorySwitchDuringInlineRenameCancelsWithoutCommittingOrLeaking() async throws {
+        let renamer = RecordingFileRenamer()
+        let controller = FileGridViewController(fileRenamer: renamer)
+        controller.loadView()
+        controller.view.frame = NSRect(x: 0, y: 0, width: 420, height: 360)
+        let dirA = URL(fileURLWithPath: "/tmp/rename-dir-a")
+        let dirB = URL(fileURLWithPath: "/tmp/rename-dir-b")
+        let itemA = FileItem(
+            url: dirA.appendingPathComponent("old.txt"),
+            name: "old.txt",
+            isDirectory: false,
+            isHidden: false
+        )
+        let itemB = FileItem(
+            url: dirB.appendingPathComponent("b.txt"),
+            name: "b.txt",
+            isDirectory: false,
+            isHidden: false
+        )
+        controller.updateDropDestination(dirA, tabID: FolderTabID())
+        controller.setItems([itemA])
+        controller.view.layoutSubtreeIfNeeded()
+        controller.handleClick(index: 0, modifiers: [])
+        controller.handleKeyCommand(.renameSelection)
+
+        let scrollView = try XCTUnwrap(controller.view as? NSScrollView)
+        let collectionView = try XCTUnwrap(scrollView.documentView as? FileCollectionView)
+        let cell = try XCTUnwrap(collectionView.item(at: IndexPath(item: 0, section: 0)) as? FileItemCell)
+        cell.nameLabel.stringValue = "accidentally-edited"
+
+        var completedCount = 0
+        controller.onFileOperationCompleted = { completedCount += 1 }
+
+        controller.updateDropDestination(dirB, tabID: FolderTabID())
+        controller.setItems([itemB])
+        // Simulate late AppKit end-editing callback firing after directory switch.
+        cell.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification))
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+
+        XCTAssertFalse(cell.nameLabel.isEditable)
+        XCTAssertTrue(renamer.renamedCalls.isEmpty)
+        XCTAssertEqual(completedCount, 0)
+        XCTAssertTrue(controller.selectionState.selectedIDs.isEmpty)
+    }
+
+    @MainActor
+    func testStaleTrashCompletionAfterDirectorySwitchDoesNotTriggerReload() async throws {
+        let recycler = DelayedFileRecyclerSpy()
+        let controller = FileGridViewController(fileRecycler: recycler)
+        controller.loadView()
+        let dirA = URL(fileURLWithPath: "/tmp/trash-a")
+        let dirB = URL(fileURLWithPath: "/tmp/trash-b")
+        let itemA = FileItem(
+            url: dirA.appendingPathComponent("a.txt"),
+            name: "a.txt",
+            isDirectory: false,
+            isHidden: false
+        )
+        controller.updateDropDestination(dirA, tabID: FolderTabID())
+        controller.setItems([itemA])
+        controller.handleClick(index: 0, modifiers: [])
+
+        var completedCount = 0
+        controller.onFileOperationCompleted = { completedCount += 1 }
+        controller.handleKeyCommand(.trashSelection)
+        XCTAssertEqual(recycler.requests.count, 1)
+
+        controller.updateDropDestination(dirB, tabID: FolderTabID())
+        recycler.completeLast(with: nil)
+
+        XCTAssertEqual(completedCount, 0)
+    }
+
+}
+
+@MainActor
+private final class DelayedFileRecyclerSpy: FileRecycling {
+    private(set) var requests: [[URL]] = []
+    private var completions: [@MainActor @Sendable (Error?) -> Void] = []
+
+    func recycle(
+        _ urls: [URL],
+        completion: @escaping @MainActor @Sendable (Error?) -> Void
+    ) {
+        requests.append(urls)
+        completions.append(completion)
+    }
+
+    func completeLast(with error: Error?) {
+        completions.popLast()?(error)
+    }
 }
 
 @MainActor

@@ -236,4 +236,125 @@ extension PortalViewControllerTests {
         }
     }
 
+    @MainActor
+    func testChangingSortOrderDuringInFlightLoadRestartsWithNewSortOrder() async throws {
+        try await withObservedPortalDirectory { root in
+            let enumerator = GatedSortFolderEnumerator()
+            var portal = try Portal(
+                folderURL: root,
+                frame: CGRect(x: 0, y: 0, width: 320, height: 240),
+                display: testDisplay
+            )
+            let controller = PortalViewController(
+                portal: portal,
+                loadingCoordinator: FolderLoadingCoordinator(enumerator: enumerator)
+            )
+            controller.loadView()
+            controller.viewDidAppear()
+            defer { controller.stopObservation() }
+
+            await enumerator.waitForFirstEnumeration()
+            XCTAssertEqual(controller.presentationState, .loading)
+
+            portal.updateSortOrder(.creationDate)
+            controller.updatePortal(portal)
+            await enumerator.resumeAll()
+
+            try await waitUntilPresentation(controller, equals: .items(1))
+            let requestedOrders = await enumerator.requestedSortOrders()
+            XCTAssertEqual(requestedOrders, [.name, .creationDate])
+        }
+    }
+
+    @MainActor
+    func testFileOperationCompletedDoesNotReloadWhileInErrorState() async throws {
+        let root = URL(fileURLWithPath: "/tmp/error-completed")
+        let metadata = FolderErrorMetadata(
+            error: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))
+        )
+        let enumerator = FailingFolderEnumerator(
+            error: .folderNotFound(url: root, metadata: metadata)
+        )
+        let grid = FileGridViewController()
+        let portal = try Portal(
+            folderURL: root,
+            frame: CGRect(x: 0, y: 0, width: 320, height: 240),
+            display: testDisplay
+        )
+        let controller = PortalViewController(
+            portal: portal,
+            loadingCoordinator: FolderLoadingCoordinator(enumerator: enumerator),
+            gridViewController: grid
+        )
+        controller.loadView()
+        await controller.reload()
+        guard case .error = controller.presentationState else {
+            return XCTFail("Expected error state, got \(controller.presentationState)")
+        }
+
+        grid.onFileOperationCompleted?()
+        await Task.yield()
+
+        guard case .error = controller.presentationState else {
+            return XCTFail("Expected error state to remain locked, got \(controller.presentationState)")
+        }
+    }
+
+}
+
+private actor GatedSortFolderEnumerator: FolderEnumerating {
+    private var orders: [PortalSortOrder] = []
+    private var continuations: [CheckedContinuation<Void, Never>] = []
+    private var firstWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseImmediately = false
+
+    func enumerate(
+        root: URL,
+        showHidden: Bool,
+        sortOrder: PortalSortOrder,
+        generation: UInt64
+    ) async throws -> FolderEnumerationResult {
+        orders.append(sortOrder)
+        if orders.count == 1 {
+            let waiters = firstWaiters
+            firstWaiters.removeAll()
+            waiters.forEach { $0.resume() }
+        }
+        if !releaseImmediately, orders.count == 1 {
+            await withCheckedContinuation { continuation in
+                continuations.append(continuation)
+            }
+        }
+        try Task.checkCancellation()
+        let name = sortOrder == .creationDate ? "newest.txt" : "alphabetical.txt"
+        return FolderEnumerationResult(
+            root: root,
+            generation: generation,
+            items: [FileItem(
+                url: root.appendingPathComponent(name),
+                name: name,
+                isDirectory: false,
+                isHidden: false
+            )],
+            itemDiagnostics: []
+        )
+    }
+
+    func waitForFirstEnumeration() async {
+        guard orders.isEmpty else { return }
+        await withCheckedContinuation { continuation in
+            firstWaiters.append(continuation)
+        }
+    }
+
+    func resumeAll() {
+        releaseImmediately = true
+        let pending = continuations
+        continuations.removeAll()
+        pending.forEach { $0.resume() }
+    }
+
+    func requestedSortOrders() -> [PortalSortOrder] {
+        orders
+    }
 }

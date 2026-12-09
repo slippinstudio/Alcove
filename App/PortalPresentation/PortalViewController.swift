@@ -271,7 +271,7 @@ final class PortalViewController: NSViewController {
             self?.navigate(into: item.url)
         }
         gridViewController.onFileOperationCompleted = { [weak self] in
-            self?.load()
+            self?.reloadIfPresentingDirectory()
         }
         let gridView = gridViewController.view
         gridView.translatesAutoresizingMaskIntoConstraints = false
@@ -478,12 +478,7 @@ final class PortalViewController: NSViewController {
                 }
             }
         } else if portal.sortOrder != previousSortOrder, isViewLoaded {
-            switch presentationState {
-            case .items, .message:
-                load()
-            case .emptyPortal, .loading, .error:
-                break
-            }
+            reloadIfPresentingDirectory()
         }
     }
 
@@ -874,10 +869,24 @@ final class PortalViewController: NSViewController {
     private func updateNavigationChrome() {
         let currentFolderURL = currentFolderURL
         pathBarView.update(folderURL: currentFolderURL)
-        gridViewController.updateDropDestination(currentFolderURL)
+        gridViewController.updateDropDestination(
+            currentFolderURL,
+            tabID: portal.selectedTabID
+        )
         let canGoBack = portal.selectedTabID.flatMap {
             navigationStates[$0]?.backStack.isEmpty == false
         } ?? false
         tabBarView.updateNavigation(canGoBack: canGoBack)
+    }
+
+    private func reloadIfPresentingDirectory() {
+        switch presentationState {
+        case .items, .message:
+            load()
+        case .loading where loadTask != nil:
+            load()
+        case .emptyPortal, .loading, .error:
+            break
+        }
     }
 }

@@ -32,6 +32,7 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
     private var compressionTask: Task<Void, Never>?
     private var activeRenamingItemID: FileIdentity?
     private var pendingItemsAfterRename: [FileItem]?
+    private var activeTabID: FolderTabID?
     private var directoryContextToken: UInt64 = 0
     private var defaultDropTask: Task<Void, Never>?
     private var defaultDropResolution: DefaultDropResolution?
@@ -178,14 +179,7 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
                 pendingItemsAfterRename = items
                 return
             }
-            activeRenamingItemID = nil
-            pendingItemsAfterRename = nil
-            if let index = self.items.firstIndex(where: { $0.id == activeID }),
-               let cell = collectionView.item(
-                   at: IndexPath(item: index, section: 0)
-               ) as? FileItemCell {
-                cell.cancelRenaming()
-            }
+            cancelActiveRenaming()
         }
         self.items = items
         selectionState.reconcile(with: orderedIDs)
@@ -193,15 +187,15 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
         applySelection()
     }
 
-    func updateDropDestination(_ url: URL?) {
+    func updateDropDestination(_ url: URL?, tabID: FolderTabID? = nil) {
         let destination = url?.standardizedFileURL
-        if destination != dropDestinationURL {
+        if destination != dropDestinationURL || tabID != activeTabID {
+            cancelActiveRenaming()
             collectionView.endDropSession()
             directoryContextToken &+= 1
-            activeRenamingItemID = nil
-            pendingItemsAfterRename = nil
         }
         dropDestinationURL = destination
+        activeTabID = tabID
     }
 
     func item(at index: Int) -> FileItem {
@@ -228,6 +222,7 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
             return
         }
         layout.metrics = metrics
+        cancelActiveRenaming()
         collectionView.reloadData()
         applySelection()
     }
@@ -405,13 +400,14 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
         guard !urls.isEmpty else { return }
 
         // Freeze the URL snapshot before invalidating selection and Quick Look ownership.
+        let contextToken = directoryContextToken
         selectionState.clear()
         applySelection()
         fileRecycler.recycle(urls) { [weak self] error in
             guard let self else { return }
             if let error {
                 fileOperationFailurePresenter.present(error)
-            } else {
+            } else if self.directoryContextToken == contextToken {
                 onFileOperationCompleted?()
             }
         }
@@ -631,17 +627,30 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
         collectionView.scrollToItems(at: [indexPath], scrollPosition: .nearestVerticalEdge)
         collectionView.layoutSubtreeIfNeeded()
         guard let cell = collectionView.item(at: indexPath) as? FileItemCell else { return }
+        let contextToken = directoryContextToken
         activeRenamingItemID = selectedItem.id
         pendingItemsAfterRename = nil
         cell.beginRenaming(
             selecting: Self.renameSelectionRange(for: selectedItem),
             onCommit: { [weak self] newName in
-                self?.commitRename(selectedItem, to: newName)
+                self?.commitRename(selectedItem, to: newName, contextToken: contextToken)
             },
             onEnd: { [weak self] in
                 self?.finishInlineRenaming(for: selectedItem.id)
             }
         )
+    }
+
+    private func cancelActiveRenaming() {
+        guard let activeID = activeRenamingItemID else { return }
+        activeRenamingItemID = nil
+        pendingItemsAfterRename = nil
+        if let index = items.firstIndex(where: { $0.id == activeID }),
+           let cell = collectionView.item(
+               at: IndexPath(item: index, section: 0)
+           ) as? FileItemCell {
+            cell.cancelRenaming()
+        }
     }
 
     private func finishInlineRenaming(for itemID: FileIdentity) {
@@ -665,13 +674,18 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
         return NSRange(location: 0, length: name.length - pathExtension.length - 1)
     }
 
-    func commitRename(_ item: FileItem, to newName: String) {
-        let contextToken = directoryContextToken
+    func commitRename(
+        _ item: FileItem,
+        to newName: String,
+        contextToken: UInt64? = nil
+    ) {
+        let resolvedToken = contextToken ?? directoryContextToken
+        guard directoryContextToken == resolvedToken else { return }
         Task { [weak self, fileRenamer] in
             do {
                 let renamedURL = try await fileRenamer.rename(item.url, to: newName)
                 guard let self else { return }
-                guard self.directoryContextToken == contextToken else { return }
+                guard self.directoryContextToken == resolvedToken else { return }
                 selectionState.select(FileIdentity(url: renamedURL))
                 onSelectionChanged?([renamedURL])
                 onFileOperationCompleted?()
@@ -831,6 +845,7 @@ extension FileGridViewController: NSCollectionViewDataSource, NSCollectionViewDe
     private func acceptFileDrop(_ info: any NSDraggingInfo) -> Bool {
         guard let drop = validatedDrop,
               validateFileDrop(info) != nil, validatedDrop == drop else { return false }
+        let contextToken = directoryContextToken
         // Freeze the exact operation offered to AppKit; transfer IO must not choose a different one.
         Task { [weak self, fileTransferService] in
             do {
@@ -838,7 +853,10 @@ extension FileGridViewController: NSCollectionViewDataSource, NSCollectionViewDe
                     sourceURLs: drop.request.sourceURLs,
                     to: drop.request.destinationURL, operation: drop.operation
                 )
-                self?.onFileOperationCompleted?()
+                guard let self else { return }
+                if self.directoryContextToken == contextToken {
+                    onFileOperationCompleted?()
+                }
             } catch {
                 self?.fileOperationFailurePresenter.present(error)
             }
