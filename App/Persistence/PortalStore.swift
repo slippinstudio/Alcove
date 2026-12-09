@@ -46,12 +46,13 @@ actor PortalStore: PortalStoring {
     }
 
     func load() async throws -> [Portal] {
-        guard fileSystem.fileExists(at: url) else { return [] }
-
         let data: Data
         do {
             data = try fileSystem.readData(at: url)
         } catch let error as NSError {
+            if Self.isFileNotFoundError(error) {
+                return []
+            }
             throw PortalStoreError.readFailed(
                 url: url,
                 metadata: PortalStoreErrorMetadata(error)
@@ -399,6 +400,17 @@ actor PortalStore: PortalStoring {
             return
         }
         try writeAtomically(data, to: backupURL)
+    }
+
+    private static func isFileNotFoundError(_ error: NSError) -> Bool {
+        if (error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError)
+            || (error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT)) {
+            return true
+        }
+        if let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError {
+            return isFileNotFoundError(underlying)
+        }
+        return false
     }
 
     private func writeAtomically(_ data: Data, to destinationURL: URL) throws {
