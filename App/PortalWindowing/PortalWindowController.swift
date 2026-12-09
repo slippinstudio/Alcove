@@ -86,7 +86,11 @@ final class PortalWindowController: NSWindowController, PortalWindowPresenting {
             self.onUserResizeCommit?(frame, capacity)
         }
         window.onUserPlacementInteractionCancelled = { [weak self] in
-            self?.onUserPlacementInteractionCancelled?()
+            guard let self else { return }
+            self.pendingResizeCapacity = nil
+            self.portalViewController.previewGridCapacity(self.gridCapacity)
+            self.portalViewController.hideResizeCapacityPreview()
+            self.onUserPlacementInteractionCancelled?()
         }
         portalViewController.onQuickLookRequested = { [weak quickLookIntegration] urls in
             quickLookIntegration?.handleSpace(for: urls)
@@ -235,6 +239,7 @@ extension PortalWindowController: NSWindowDelegate {
         guard portalWindow.hasLiveResizeGeometryChanged else {
             pendingResizeCapacity = nil
             portalWindow.endUserResize()
+            portalViewController.previewGridCapacity(gridCapacity)
             portalViewController.hideResizeCapacityPreview()
             return
         }

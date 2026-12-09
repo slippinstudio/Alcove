@@ -472,4 +472,94 @@ extension PortalCoordinatorTests {
         XCTAssertEqual(saves.last?.first?.frame, expectedFrame)
     }
 
+    @MainActor
+    func testBoundaryFlushUserPlacementCommitsWithoutSnappingBack() async throws {
+        let appearance = PortalAppearancePreferences(
+            iconSize: .medium,
+            backgroundStyle: .standard,
+            cornerRadius: .maximum,
+            spacing: .medium,
+            shadowEnabled: true
+        )
+        let contentSize = PortalViewController.contentSize(
+            for: .minimum,
+            iconLayout: .fixed(.medium)
+        )
+        let frameSize = NSWindow.frameRect(
+            forContentRect: NSRect(origin: .zero, size: contentSize),
+            styleMask: [.resizable]
+        ).size
+        let portal = try Portal(
+            folderURL: URL(fileURLWithPath: "/tmp/first"),
+            frame: NSRect(origin: NSPoint(x: 100, y: 100), size: frameSize),
+            display: coordinatorTestDisplay,
+            iconLayout: .fixed(.medium),
+            gridCapacity: .minimum
+        )
+        let store = PortalStoreSpy(portals: [portal])
+        let factory = PortalWindowFactorySpy()
+        let snapshot = try DisplaySnapshot(
+            displays: [coordinatorTestDisplay],
+            primaryDisplay: coordinatorTestDisplay.identity
+        )
+        let coordinator = PortalCoordinator(
+            store: store,
+            windowFactory: factory,
+            portalAppearance: appearance,
+            displaySnapshotProvider: { .success(snapshot) }
+        )
+        try await coordinator.restorePortals()
+
+        // 1440 - 6 - 328 = 1106; snapping 1106 to 4pt grid yields 1108 which leaves only 4pt < 6pt.
+        let boundaryFlushFrame = NSRect(
+            x: coordinatorTestDisplay.visibleFrame.maxX - appearance.spacing.points - frameSize.width,
+            y: 100,
+            width: frameSize.width,
+            height: frameSize.height
+        )
+        factory.windows[0].simulateUserPlacementCommit(boundaryFlushFrame)
+        await coordinator.waitForPersistenceForTesting()
+
+        XCTAssertEqual(coordinator.portalStates[0].frame, boundaryFlushFrame)
+        XCTAssertNil(coordinator.persistenceError)
+    }
+
+    @MainActor
+    func testFailedResizeCommitRestoresPortalPresentationCapacity() async throws {
+        let portal = try makePortal(path: "/tmp/first", x: 10)
+        let store = PortalStoreSpy(portals: [portal], saveError: .rejected)
+        let factory = PortalWindowFactorySpy()
+        let snapshot = try DisplaySnapshot(
+            displays: [coordinatorTestDisplay],
+            primaryDisplay: coordinatorTestDisplay.identity
+        )
+        let coordinator = PortalCoordinator(
+            store: store,
+            windowFactory: factory,
+            persistenceErrorPresenter: PersistenceErrorPresenterSpy(),
+            displaySnapshotProvider: { .success(snapshot) }
+        )
+        try await coordinator.restorePortals()
+        let initialFrame = try XCTUnwrap(factory.windows[0].presentedFrame)
+        let expandedCapacity = try GridCapacity(columns: 5, rows: 3)
+        let contentSize = PortalViewController.contentSize(
+            for: expandedCapacity,
+            iconLayout: portal.iconLayout
+        )
+        let frameSize = NSWindow.frameRect(
+            forContentRect: NSRect(origin: .zero, size: contentSize),
+            styleMask: [.resizable]
+        ).size
+
+        factory.windows[0].simulateUserResizeCommit(
+            NSRect(origin: NSPoint(x: 90, y: 100), size: frameSize),
+            capacity: expandedCapacity
+        )
+        await coordinator.waitForPersistenceForTesting()
+
+        XCTAssertEqual(coordinator.portalStates[0].gridCapacity, portal.gridCapacity)
+        XCTAssertEqual(factory.windows[0].updatedPortals.last?.gridCapacity, portal.gridCapacity)
+        XCTAssertEqual(factory.windows[0].systemFrames.last, initialFrame)
+    }
+
 }

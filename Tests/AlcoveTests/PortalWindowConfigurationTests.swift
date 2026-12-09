@@ -579,6 +579,55 @@ final class PortalWindowConfigurationTests: XCTestCase {
     }
 
     @MainActor
+    func testRevertedLiveResizeRestoresGridColumnsToCommittedCapacity() throws {
+        let initialCapacity = try GridCapacity(columns: 3, rows: 1)
+        let initialContent = PortalViewController.contentSize(
+            for: initialCapacity,
+            iconLayout: .fixed(.medium)
+        )
+        let portal = try Portal(
+            folderURL: URL(fileURLWithPath: "/tmp/portal"),
+            frame: NSRect(
+                origin: NSPoint(x: 20, y: 30),
+                size: NSWindow.frameRect(
+                    forContentRect: NSRect(origin: .zero, size: initialContent),
+                    styleMask: [.resizable]
+                ).size
+            ),
+            display: DisplayDescriptor(
+                identity: DisplayIdentity(rawValue: "test-display"),
+                visibleFrame: NSRect(x: 0, y: 0, width: 1440, height: 900)
+            ),
+            iconLayout: .fixed(.medium),
+            gridCapacity: initialCapacity
+        )
+        let controller = PortalWindowController(
+            portal: portal,
+            loadingCoordinator: FolderLoadingCoordinator(),
+            initialFrame: portal.frame
+        )
+        let window = try XCTUnwrap(controller.window as? PortalWindow)
+        let gridLayout = allDescendants(of: try XCTUnwrap(window.contentView))
+            .compactMap { ($0 as? NSCollectionView)?.collectionViewLayout as? PortalGridCollectionViewLayout }
+            .first
+        XCTAssertEqual(gridLayout?.visibleColumns, 3)
+
+        let expandedContent = PortalViewController.contentSize(
+            for: try GridCapacity(columns: 4, rows: 1),
+            iconLayout: .fixed(.medium)
+        )
+        let expandedFrameSize = frameSize(for: expandedContent, in: window)
+
+        controller.windowWillStartLiveResize(Notification(name: NSWindow.willStartLiveResizeNotification))
+        _ = controller.windowWillResize(window, toFrameSize: expandedFrameSize)
+        XCTAssertEqual(gridLayout?.visibleColumns, 4)
+
+        controller.windowDidEndLiveResize(Notification(name: NSWindow.didEndLiveResizeNotification))
+
+        XCTAssertEqual(gridLayout?.visibleColumns, 3)
+    }
+
+    @MainActor
     func testControllerSwitchesCapacityAtHalfCellThresholdsDuringLiveResize() throws {
         let portal = try Portal(
             folderURL: URL(fileURLWithPath: "/tmp/portal"),

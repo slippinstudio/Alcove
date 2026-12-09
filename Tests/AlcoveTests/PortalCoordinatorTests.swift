@@ -292,6 +292,63 @@ final class PortalCoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testLayoutBackupRoundTripOnSameDisplayPreservesExactOriginWithSpacing() async throws {
+        let appearance = PortalAppearancePreferences(
+            iconSize: .medium,
+            backgroundStyle: .lowTransparency,
+            surfaceStyle: .softTint,
+            cornerRadius: .medium,
+            spacing: .large,
+            shadowEnabled: true
+        )
+        let capacity = try GridCapacity(columns: 4, rows: 2)
+        let contentSize = PortalViewController.contentSize(
+            for: capacity,
+            iconLayout: .fixed(appearance.iconSize)
+        )
+        let frameSize = NSWindow.frameRect(
+            forContentRect: NSRect(origin: .zero, size: contentSize),
+            styleMask: [.resizable]
+        ).size
+        let originalFrame = NSRect(origin: NSPoint(x: 200, y: 150), size: frameSize)
+        let portal = try Portal(
+            folderURL: URL(fileURLWithPath: "/missing/roundtrip"),
+            frame: originalFrame,
+            display: coordinatorTestDisplay,
+            iconLayout: .fixed(appearance.iconSize),
+            gridCapacity: capacity
+        )
+        let store = PortalStoreSpy(portals: [portal])
+        let snapshot = try DisplaySnapshot(
+            displays: [coordinatorTestDisplay],
+            primaryDisplay: coordinatorTestDisplay.identity
+        )
+        let coordinator = PortalCoordinator(
+            store: store,
+            windowFactory: PortalWindowFactorySpy(),
+            portalAppearance: appearance,
+            displaySnapshotProvider: { .success(snapshot) }
+        )
+        try await coordinator.restorePortals()
+
+        let exportedData = try AlcoveLayoutBackupCodec.encode(
+            portals: coordinator.portalStates,
+            appearance: appearance,
+            homeDirectory: URL(fileURLWithPath: "/Users/test", isDirectory: true)
+        )
+        let decoded = try AlcoveLayoutBackupCodec.decode(
+            exportedData,
+            homeDirectory: URL(fileURLWithPath: "/Users/test", isDirectory: true)
+        )
+        try await coordinator.replaceLayout(with: decoded)
+
+        let imported = try XCTUnwrap(coordinator.portalStates.first)
+        XCTAssertEqual(imported.frame.origin.x, originalFrame.origin.x, accuracy: 0.001)
+        XCTAssertEqual(imported.frame.origin.y, originalFrame.origin.y, accuracy: 0.001)
+        XCTAssertEqual(imported.frame.size, originalFrame.size)
+    }
+
+    @MainActor
     func testLayoutImportPreflightFailureDoesNotSaveOrChangeRuntimeState() async throws {
         let existing = try makePortal(path: "/tmp/existing", x: 10)
         let store = PortalStoreSpy(portals: [existing])
