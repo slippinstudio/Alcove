@@ -88,6 +88,39 @@ extension PortalViewControllerTests {
     }
 
     @MainActor
+    func testChangingSortOrderInErrorStateDoesNotReloadGrid() async throws {
+        let root = URL(fileURLWithPath: "/tmp/error-sorted-portal")
+        let metadata = FolderErrorMetadata(
+            error: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))
+        )
+        let enumerator = FailingFolderEnumerator(
+            error: .folderNotFound(url: root, metadata: metadata)
+        )
+        var portal = try Portal(
+            folderURL: root,
+            frame: CGRect(x: 0, y: 0, width: 320, height: 240),
+            display: testDisplay
+        )
+        let controller = PortalViewController(
+            portal: portal,
+            loadingCoordinator: FolderLoadingCoordinator(enumerator: enumerator)
+        )
+        controller.loadView()
+        await controller.reload()
+        guard case .error = controller.presentationState else {
+            return XCTFail("Expected error state, got \(controller.presentationState)")
+        }
+
+        portal.updateSortOrder(.creationDate)
+        controller.updatePortal(portal)
+        await Task.yield()
+
+        guard case .error = controller.presentationState else {
+            return XCTFail("Expected sort change to preserve error state, got \(controller.presentationState)")
+        }
+    }
+
+    @MainActor
     func testMissingFolderOffersLocateAndDispatchesSelectedTabIdentity() async throws {
         let root = URL(fileURLWithPath: "/tmp/missing-portal")
         let metadata = FolderErrorMetadata(

@@ -180,6 +180,7 @@ final class FolderObservationCoordinator {
     private let onFailure: @MainActor (Error) -> Void
     private var stream: (any FolderEventStreaming)?
     private var root: URL?
+    private var mappedRoot: URL?
     private var expectedIdentity: FolderRootIdentity?
     private var generation: UInt64 = 0
     private var debounceTask: Task<Void, Never>?
@@ -203,16 +204,17 @@ final class FolderObservationCoordinator {
         self.onFailure = onFailure
     }
 
-    func start(root: URL) async throws {
+    func start(root: URL, within mappedRoot: URL? = nil) async throws {
         stop()
         generation += 1
         let startGeneration = generation
-        let validatedRoot = try await validator.validate(root)
+        let validatedRoot = try await validator.validate(root, within: mappedRoot)
         let identity = try await identityProvider.identity(for: validatedRoot)
         guard !Task.isCancelled, startGeneration == generation else {
             throw CancellationError()
         }
         self.root = validatedRoot
+        self.mappedRoot = mappedRoot
         expectedIdentity = identity
         try installStream(root: validatedRoot, generation: startGeneration)
     }
@@ -226,6 +228,7 @@ final class FolderObservationCoordinator {
         stream?.stop()
         stream = nil
         root = nil
+        mappedRoot = nil
         expectedIdentity = nil
     }
 
@@ -269,10 +272,11 @@ final class FolderObservationCoordinator {
         recoveryTask?.cancel()
         stream?.stop()
         stream = nil
+        let mappedRoot = self.mappedRoot
         recoveryTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let validatedRoot = try await validator.validate(root)
+                let validatedRoot = try await validator.validate(root, within: mappedRoot)
                 let currentIdentity = try await identityProvider.identity(for: validatedRoot)
                 guard !Task.isCancelled, generation == recoveryGeneration else { return }
                 guard currentIdentity == expectedIdentity else {

@@ -61,6 +61,7 @@ enum PortalPresentationState: Equatable {
 
 enum PortalRecoveryAction: Equatable {
     case locateFolder
+    case returnToRoot
     case retry
 }
 
@@ -431,7 +432,6 @@ final class PortalViewController: NSViewController {
     func updatePortal(_ portal: Portal) {
         let previousTabID = self.portal.selectedTabID
         let previousIconLayout = self.portal.iconLayout
-        let previousGridCapacity = self.portal.gridCapacity
         let previousBackgroundStyle = self.portal.backgroundStyle
         let previousSortOrder = self.portal.sortOrder
         let previousTint = self.portal.tint
@@ -449,9 +449,7 @@ final class PortalViewController: NSViewController {
                 textSize: portal.textSize
             )
         }
-        if portal.gridCapacity != previousGridCapacity {
-            gridViewController.updateGridCapacity(portal.gridCapacity)
-        }
+        gridViewController.updateGridCapacity(portal.gridCapacity)
         if portal.backgroundStyle != previousBackgroundStyle {
             portalMaterialView.updateBackgroundStyle(portal.backgroundStyle)
         }
@@ -480,7 +478,12 @@ final class PortalViewController: NSViewController {
                 }
             }
         } else if portal.sortOrder != previousSortOrder, isViewLoaded {
-            load()
+            switch presentationState {
+            case .items, .message:
+                load()
+            case .emptyPortal, .loading, .error:
+                break
+            }
         }
     }
 
@@ -564,10 +567,11 @@ final class PortalViewController: NSViewController {
             showEmptyPortal()
             return
         }
+        let mappedRoot = portal.selectedTab?.folderURL
         observationTask = Task { [weak self] in
             guard let self else { return }
             do {
-                try await observationCoordinator.start(root: root)
+                try await observationCoordinator.start(root: root, within: mappedRoot)
                 guard !Task.isCancelled else { return }
                 load()
             } catch is CancellationError {
@@ -672,7 +676,15 @@ final class PortalViewController: NSViewController {
     }
 
     private func showError(_ error: FolderAccessError) {
-        showErrorPresentation(Self.errorPresentation(for: error))
+        var presentation = Self.errorPresentation(for: error)
+        if isBrowsingSubfolder, presentation.action == .locateFolder {
+            presentation = PortalErrorPresentation(
+                message: presentation.message,
+                detail: presentation.detail,
+                action: .returnToRoot
+            )
+        }
+        showErrorPresentation(presentation)
     }
 
     private func showErrorPresentation(_ presentation: PortalErrorPresentation) {
@@ -686,9 +698,14 @@ final class PortalViewController: NSViewController {
         stateLabel.stringValue = "\(presentation.message)\n\(presentation.detail)"
         stateLabel.maximumNumberOfLines = 0
         stateLabel.isHidden = false
-        recoveryButton.title = presentation.action == .locateFolder
-            ? NSLocalizedString("portal.locate", comment: "Locate folder action")
-            : NSLocalizedString("portal.retry", comment: "Retry action")
+        recoveryButton.title = switch presentation.action {
+        case .locateFolder:
+            NSLocalizedString("portal.locate", comment: "Locate folder action")
+        case .returnToRoot:
+            NSLocalizedString("portal.return_to_root", comment: "Return to mapped folder action")
+        case .retry:
+            NSLocalizedString("portal.retry", comment: "Retry action")
+        }
         recoveryButton.setAccessibilityLabel(recoveryButton.title)
         recoveryButton.isHidden = false
         chooseFolderButton.isHidden = true
@@ -767,11 +784,25 @@ final class PortalViewController: NSViewController {
             if let selectedTabID = portal.selectedTabID {
                 onLocateFolderRequested?(selectedTabID)
             }
+        case .returnToRoot:
+            returnToMappedRoot()
         case .retry:
             startObservation()
         case nil:
             break
         }
+    }
+
+    private var isBrowsingSubfolder: Bool {
+        guard let tab = portal.selectedTab, let currentFolderURL else { return false }
+        return currentFolderURL.standardizedFileURL != tab.folderURL.standardizedFileURL
+    }
+
+    private func returnToMappedRoot() {
+        guard let selectedTabID = portal.selectedTabID else { return }
+        navigationStates.removeValue(forKey: selectedTabID)
+        pendingGridState = nil
+        transitionToCurrentFolder()
     }
 
     func reloadSelectedFolder() {
