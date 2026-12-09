@@ -4,6 +4,7 @@ struct FileCompressionPlan: Equatable, Sendable {
     struct Entry: Equatable, Sendable {
         let sourceURL: URL
         let isDirectory: Bool
+        let isSymbolicLink: Bool
     }
 
     let entries: [Entry]
@@ -24,8 +25,21 @@ struct FileCompressionPlan: Equatable, Sendable {
         }
 
         let entries = try sources.map { source -> Entry in
-            let values = try source.resourceValues(forKeys: [.isDirectoryKey])
-            return Entry(sourceURL: source, isDirectory: values.isDirectory == true)
+            let attributes = try fileManager.attributesOfItem(atPath: source.path)
+            let fileType = attributes[.type] as? FileAttributeType
+            let isSymbolicLink = fileType == .typeSymbolicLink
+            let isDirectory: Bool
+            if isSymbolicLink {
+                isDirectory = false
+            } else {
+                let values = try source.resourceValues(forKeys: [.isDirectoryKey])
+                isDirectory = values.isDirectory == true
+            }
+            return Entry(
+                sourceURL: source,
+                isDirectory: isDirectory,
+                isSymbolicLink: isSymbolicLink
+            )
         }
         let baseName = entries.count == 1
             ? entries[0].sourceURL.lastPathComponent
@@ -87,7 +101,7 @@ actor DittoFileCompressionService: FileCompressing {
         )
         defer { try? fileManager.removeItem(at: scratchDirectory) }
 
-        if plan.entries.count == 1, let entry = plan.entries.first {
+        if plan.entries.count == 1, let entry = plan.entries.first, !entry.isSymbolicLink {
             var arguments = ["-c", "-k", "--sequesterRsrc"]
             if entry.isDirectory {
                 arguments.append("--keepParent")
@@ -100,7 +114,17 @@ actor DittoFileCompressionService: FileCompressing {
             for entry in plan.entries {
                 try Task.checkCancellation()
                 let stagedURL = payload.appendingPathComponent(entry.sourceURL.lastPathComponent)
-                try await runDitto(arguments: [entry.sourceURL.path, stagedURL.path])
+                if entry.isSymbolicLink {
+                    let destination = try fileManager.destinationOfSymbolicLink(
+                        atPath: entry.sourceURL.path
+                    )
+                    try fileManager.createSymbolicLink(
+                        atPath: stagedURL.path,
+                        withDestinationPath: destination
+                    )
+                } else {
+                    try await runDitto(arguments: [entry.sourceURL.path, stagedURL.path])
+                }
             }
             try await runDitto(arguments: [
                 "-c", "-k", "--sequesterRsrc", payload.path, temporaryArchive.path,

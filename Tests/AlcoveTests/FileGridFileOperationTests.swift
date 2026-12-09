@@ -433,4 +433,190 @@ extension FileGridViewControllerTests {
         XCTAssertEqual(controller.selectionState.selectedIDs, [FileIdentity(url: archiveURL)])
     }
 
+    func testDittoCompressionPreservesSymlinkWithoutDereferencingTargetContents() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let targetDir = root.appendingPathComponent("TargetDir", isDirectory: true)
+        try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+        try Data("secret".utf8).write(to: targetDir.appendingPathComponent("secret.txt"))
+
+        let workDir = root.appendingPathComponent("Work", isDirectory: true)
+        try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+        let plainFile = workDir.appendingPathComponent("plain.txt")
+        try Data("plain".utf8).write(to: plainFile)
+        let link = workDir.appendingPathComponent("folder-link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: targetDir)
+
+        let service = DittoFileCompressionService()
+        let singleLinkArchive = try await service.compress([link])
+        let multiArchive = try await service.compress([plainFile, link])
+
+        let singleEntries = try zipPayloadEntries(at: singleLinkArchive)
+        XCTAssertEqual(singleEntries, ["folder-link"])
+        XCTAssertFalse(singleEntries.contains(where: { $0.contains("secret.txt") }))
+
+        let multiEntries = try zipPayloadEntries(at: multiArchive)
+        XCTAssertEqual(multiEntries, ["folder-link", "plain.txt"])
+        XCTAssertFalse(multiEntries.contains(where: { $0.contains("secret.txt") }))
+    }
+
+    @MainActor
+    func testUnrelatedRefreshDefersReloadDuringInlineRenameAndAppliesAfterCommit() throws {
+        let controller = FileGridViewController()
+        controller.loadView()
+        controller.view.frame = NSRect(x: 0, y: 0, width: 420, height: 360)
+        let items = makeItems(count: 2)
+        controller.updateDropDestination(URL(fileURLWithPath: "/tmp/dir"))
+        controller.setItems(items)
+        controller.view.layoutSubtreeIfNeeded()
+        controller.handleClick(index: 0, modifiers: [])
+        controller.handleKeyCommand(.renameSelection)
+
+        let scrollView = try XCTUnwrap(controller.view as? NSScrollView)
+        let collectionView = try XCTUnwrap(scrollView.documentView as? FileCollectionView)
+        let cell = try XCTUnwrap(collectionView.item(at: IndexPath(item: 0, section: 0)) as? FileItemCell)
+        XCTAssertTrue(cell.nameLabel.isEditable)
+        cell.nameLabel.stringValue = "in-progress-name"
+
+        let updatedItems = [
+            items[0],
+            items[1],
+            FileItem(
+                url: URL(fileURLWithPath: "/tmp/dir/newcomer.txt"),
+                name: "newcomer.txt",
+                isDirectory: false,
+                isHidden: false
+            ),
+        ]
+        controller.setItems(updatedItems)
+
+        XCTAssertTrue(cell.nameLabel.isEditable)
+        XCTAssertEqual(cell.nameLabel.stringValue, "in-progress-name")
+        XCTAssertEqual(controller.itemCount, 2)
+
+        _ = cell.control(
+            cell.nameLabel,
+            textView: NSTextView(),
+            doCommandBy: #selector(NSResponder.cancelOperation(_:))
+        )
+        XCTAssertFalse(cell.nameLabel.isEditable)
+        XCTAssertEqual(controller.itemCount, 3)
+    }
+
+    @MainActor
+    func testRefreshWithoutRenamedItemCancelsInlineRenameWithoutCommitting() throws {
+        let renamer = RecordingFileRenamer()
+        let controller = FileGridViewController(fileRenamer: renamer)
+        controller.loadView()
+        controller.view.frame = NSRect(x: 0, y: 0, width: 420, height: 360)
+        let items = makeItems(count: 2)
+        controller.setItems(items)
+        controller.view.layoutSubtreeIfNeeded()
+        controller.handleClick(index: 0, modifiers: [])
+        controller.handleKeyCommand(.renameSelection)
+
+        let scrollView = try XCTUnwrap(controller.view as? NSScrollView)
+        let collectionView = try XCTUnwrap(scrollView.documentView as? FileCollectionView)
+        let cell = try XCTUnwrap(collectionView.item(at: IndexPath(item: 0, section: 0)) as? FileItemCell)
+        cell.nameLabel.stringValue = "half-typed"
+
+        controller.setItems([items[1]])
+
+        XCTAssertFalse(cell.nameLabel.isEditable)
+        XCTAssertEqual(controller.itemCount, 1)
+        XCTAssertTrue(renamer.renamedCalls.isEmpty)
+    }
+
+    @MainActor
+    func testDirectorySwitchIgnoresStaleAsyncCompressionCompletion() async throws {
+        let compressor = SuspendedFileCompressor()
+        let controller = FileGridViewController(fileCompressor: compressor)
+        controller.loadView()
+        let dirA = URL(fileURLWithPath: "/tmp/dir-a")
+        let dirB = URL(fileURLWithPath: "/tmp/dir-b")
+        let itemA = FileItem(
+            url: dirA.appendingPathComponent("a.txt"),
+            name: "a.txt",
+            isDirectory: false,
+            isHidden: false
+        )
+        let itemB = FileItem(
+            url: dirB.appendingPathComponent("b.txt"),
+            name: "b.txt",
+            isDirectory: false,
+            isHidden: false
+        )
+        controller.updateDropDestination(dirA)
+        controller.setItems([itemA])
+        controller.handleClick(index: 0, modifiers: [])
+
+        var selectionChanges: [[URL]] = []
+        var completedCount = 0
+        controller.onSelectionChanged = { selectionChanges.append($0) }
+        controller.onFileOperationCompleted = { completedCount += 1 }
+
+        let menu = try XCTUnwrap(controller.contextMenu(forItemAt: 0))
+        performMenuItem(titled: localized("portal.files.compress"), in: menu)
+        await compressor.waitUntilStarted()
+
+        controller.updateDropDestination(dirB)
+        controller.setItems([itemB])
+        controller.handleClick(index: 0, modifiers: [])
+        selectionChanges.removeAll()
+
+        compressor.resume(with: dirA.appendingPathComponent("a.txt.zip"))
+        for _ in 0..<50 {
+            await Task.yield()
+        }
+
+        XCTAssertEqual(controller.selectionState.selectedIDs, [itemB.id])
+        XCTAssertTrue(selectionChanges.isEmpty)
+        XCTAssertEqual(completedCount, 0)
+    }
+
+}
+
+@MainActor
+private final class RecordingFileRenamer: FileRenaming {
+    private(set) var renamedCalls: [(URL, String)] = []
+
+    func rename(_ sourceURL: URL, to newName: String) async throws -> URL {
+        renamedCalls.append((sourceURL, newName))
+        return sourceURL.deletingLastPathComponent().appendingPathComponent(newName)
+    }
+}
+
+private actor SuspendedFileCompressor: FileCompressing {
+    private var continuation: CheckedContinuation<URL, Error>?
+    private var startWaiters: [CheckedContinuation<Void, Never>] = []
+    private var didStart = false
+
+    func compress(_ sourceURLs: [URL]) async throws -> URL {
+        didStart = true
+        let waiters = startWaiters
+        startWaiters.removeAll()
+        waiters.forEach { $0.resume() }
+        return try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+        }
+    }
+
+    func waitUntilStarted() async {
+        guard !didStart else { return }
+        await withCheckedContinuation { continuation in
+            startWaiters.append(continuation)
+        }
+    }
+
+    nonisolated func resume(with url: URL) {
+        Task { await self.finish(with: url) }
+    }
+
+    private func finish(with url: URL) {
+        continuation?.resume(returning: url)
+        continuation = nil
+    }
 }

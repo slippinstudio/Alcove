@@ -106,7 +106,11 @@ final class FileCollectionView: NSCollectionView {
 
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if let command = Self.command(keyCode: event.keyCode, modifiers: modifiers) {
+        if let command = Self.command(
+            keyCode: event.keyCode,
+            modifiers: modifiers,
+            charactersIgnoringModifiers: event.charactersIgnoringModifiers
+        ) {
             onKeyCommand?(command)
         } else {
             super.keyDown(with: event)
@@ -121,7 +125,8 @@ final class FileCollectionView: NSCollectionView {
 
     static func command(
         keyCode: UInt16,
-        modifiers: NSEvent.ModifierFlags
+        modifiers: NSEvent.ModifierFlags,
+        charactersIgnoringModifiers: String? = nil
     ) -> FileGridKeyCommand? {
         let extending = modifiers.contains(.shift)
 
@@ -136,10 +141,6 @@ final class FileCollectionView: NSCollectionView {
                 : .moveDown(extending: extending)
         case 126:
             return .moveUp(extending: extending)
-        case 0 where modifiers.contains(.command):
-            return .selectAll
-        case 31 where modifiers.contains(.command):
-            return .openSelection
         case 51 where modifiers.contains(.command),
              117 where modifiers.contains(.command):
             return .trashSelection
@@ -148,7 +149,20 @@ final class FileCollectionView: NSCollectionView {
         case 49:
             return .toggleQuickLook
         default:
-            return nil
+            guard modifiers.contains(.command),
+                  !modifiers.contains(.option),
+                  !modifiers.contains(.control),
+                  let character = charactersIgnoringModifiers?.lowercased() else {
+                return nil
+            }
+            switch character {
+            case "a":
+                return .selectAll
+            case "o":
+                return .openSelection
+            default:
+                return nil
+            }
         }
     }
 

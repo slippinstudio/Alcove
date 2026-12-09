@@ -30,6 +30,9 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
     private var items: [FileItem] = []
     private var nameBackdropEnabled = false
     private var compressionTask: Task<Void, Never>?
+    private var activeRenamingItemID: FileIdentity?
+    private var pendingItemsAfterRename: [FileItem]?
+    private var directoryContextToken: UInt64 = 0
     private var defaultDropTask: Task<Void, Never>?
     private var defaultDropResolution: DefaultDropResolution?
     private var validatedDrop: ValidatedDrop?
@@ -170,6 +173,20 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
 
     func setItems(_ items: [FileItem]) {
         collectionView.endDropSession()
+        if let activeID = activeRenamingItemID {
+            if items.contains(where: { $0.id == activeID }) {
+                pendingItemsAfterRename = items
+                return
+            }
+            activeRenamingItemID = nil
+            pendingItemsAfterRename = nil
+            if let index = self.items.firstIndex(where: { $0.id == activeID }),
+               let cell = collectionView.item(
+                   at: IndexPath(item: index, section: 0)
+               ) as? FileItemCell {
+                cell.cancelRenaming()
+            }
+        }
         self.items = items
         selectionState.reconcile(with: orderedIDs)
         collectionView.reloadData()
@@ -178,7 +195,12 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
 
     func updateDropDestination(_ url: URL?) {
         let destination = url?.standardizedFileURL
-        if destination != dropDestinationURL { collectionView.endDropSession() }
+        if destination != dropDestinationURL {
+            collectionView.endDropSession()
+            directoryContextToken &+= 1
+            activeRenamingItemID = nil
+            pendingItemsAfterRename = nil
+        }
         dropDestinationURL = destination
     }
 
@@ -609,9 +631,25 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
         collectionView.scrollToItems(at: [indexPath], scrollPosition: .nearestVerticalEdge)
         collectionView.layoutSubtreeIfNeeded()
         guard let cell = collectionView.item(at: indexPath) as? FileItemCell else { return }
-        cell.beginRenaming(selecting: Self.renameSelectionRange(for: selectedItem)) {
-            [weak self] newName in
-            self?.commitRename(selectedItem, to: newName)
+        activeRenamingItemID = selectedItem.id
+        pendingItemsAfterRename = nil
+        cell.beginRenaming(
+            selecting: Self.renameSelectionRange(for: selectedItem),
+            onCommit: { [weak self] newName in
+                self?.commitRename(selectedItem, to: newName)
+            },
+            onEnd: { [weak self] in
+                self?.finishInlineRenaming(for: selectedItem.id)
+            }
+        )
+    }
+
+    private func finishInlineRenaming(for itemID: FileIdentity) {
+        guard activeRenamingItemID == itemID else { return }
+        activeRenamingItemID = nil
+        if let pending = pendingItemsAfterRename {
+            pendingItemsAfterRename = nil
+            setItems(pending)
         }
     }
 
@@ -628,10 +666,12 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
     }
 
     func commitRename(_ item: FileItem, to newName: String) {
+        let contextToken = directoryContextToken
         Task { [weak self, fileRenamer] in
             do {
                 let renamedURL = try await fileRenamer.rename(item.url, to: newName)
                 guard let self else { return }
+                guard self.directoryContextToken == contextToken else { return }
                 selectionState.select(FileIdentity(url: renamedURL))
                 onSelectionChanged?([renamedURL])
                 onFileOperationCompleted?()
@@ -644,9 +684,10 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
     private func duplicateSelection() {
         let sourceURLs = selectedItemsInGridOrder.map(\.url)
         guard !sourceURLs.isEmpty else { return }
+        let contextToken = directoryContextToken
         fileDuplicator.duplicate(sourceURLs) { [weak self] duplicatedURLs, error in
             guard let self else { return }
-            if !duplicatedURLs.isEmpty {
+            if !duplicatedURLs.isEmpty, self.directoryContextToken == contextToken {
                 let duplicatedIDs = duplicatedURLs.map(FileIdentity.init(url:))
                 selectionState = SelectionState()
                 selectionState.selectAll(duplicatedIDs)
@@ -662,13 +703,16 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
     private func compressSelection() {
         let sourceURLs = selectedItemsInGridOrder.map(\.url)
         guard !sourceURLs.isEmpty, compressionTask == nil else { return }
+        let contextToken = directoryContextToken
         compressionTask = Task { [weak self, fileCompressor] in
             do {
                 let archiveURL = try await fileCompressor.compress(sourceURLs)
                 guard let self else { return }
-                selectionState.select(FileIdentity(url: archiveURL))
-                onSelectionChanged?([archiveURL])
-                onFileOperationCompleted?()
+                if self.directoryContextToken == contextToken {
+                    selectionState.select(FileIdentity(url: archiveURL))
+                    onSelectionChanged?([archiveURL])
+                    onFileOperationCompleted?()
+                }
                 compressionTask = nil
             } catch is CancellationError {
                 self?.compressionTask = nil

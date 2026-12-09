@@ -29,6 +29,7 @@ final class FileItemCell: NSCollectionViewItem, NSTextFieldDelegate {
     private struct RenameState {
         let originalName: String
         let onCommit: (String) -> Void
+        let onEnd: (() -> Void)?
     }
 
     override func loadView() {
@@ -190,10 +191,11 @@ final class FileItemCell: NSCollectionViewItem, NSTextFieldDelegate {
 
     func beginRenaming(
         selecting range: NSRange,
-        onCommit: @escaping (String) -> Void
+        onCommit: @escaping (String) -> Void,
+        onEnd: (() -> Void)? = nil
     ) {
         guard renameState == nil else { return }
-        renameState = RenameState(originalName: fullName, onCommit: onCommit)
+        renameState = RenameState(originalName: fullName, onCommit: onCommit, onEnd: onEnd)
         trailingNameLabel.isHidden = true
         nameLabel.stringValue = fullName
         nameLabel.isEditable = true
@@ -239,9 +241,10 @@ final class FileItemCell: NSCollectionViewItem, NSTextFieldDelegate {
         if commit {
             state.onCommit(proposedName)
         }
+        state.onEnd?()
     }
 
-    private func cancelRenaming() {
+    func cancelRenaming() {
         finishRenaming(commit: false)
     }
 
