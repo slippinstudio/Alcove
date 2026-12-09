@@ -284,15 +284,17 @@ final class PortalWindow: NSWindow {
         }
     }
 
-    func enforceLiveResizeConstraint() {
-        guard isPerformingLiveResize, !isRestoringLiveResizeFrame else { return }
+    @discardableResult
+    func enforceLiveResizeConstraint() -> Bool {
+        guard isPerformingLiveResize, !isRestoringLiveResizeFrame else { return false }
         guard isValidUserPlacement?(frame) == false else {
             lastValidLiveResizeFrame = frame
-            return
+            return false
         }
-        guard let lastValidLiveResizeFrame else { return }
+        guard let lastValidLiveResizeFrame else { return false }
         isRestoringLiveResizeFrame = true
         setFrame(lastValidLiveResizeFrame, display: true)
         isRestoringLiveResizeFrame = false
+        return true
     }
 }

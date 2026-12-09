@@ -193,31 +193,10 @@ extension PortalWindowController: NSWindowDelegate {
         _ sender: NSWindow,
         toFrameSize frameSize: NSSize
     ) -> NSSize {
-        let proposedContentSize = sender.contentRect(
-            forFrameRect: NSRect(origin: .zero, size: frameSize)
-        ).size
-        guard proposedContentSize.width.isFinite,
-              proposedContentSize.height.isFinite else {
+        guard let preview = capacityPreview(for: sender, frameSize: frameSize) else {
             return frameSize
         }
-        let metrics = GridMetrics(
-            iconSize: iconLayout.iconSize,
-            labelFontSize: iconLayout.textSize
-        )
-        let proposedGridSize = NSSize(
-            width: proposedContentSize.width,
-            height: max(0, proposedContentSize.height - PortalViewController.chromeHeight)
-        )
-        let preview: GridCapacityPreview
-        do {
-            preview = try metrics.capacityPreview(for: proposedGridSize)
-        } catch {
-            assertionFailure("Finite AppKit resize geometry must produce a grid capacity: \(error)")
-            return frameSize
-        }
-        pendingResizeCapacity = preview.capacity
-        portalViewController.previewGridCapacity(preview.capacity)
-        portalViewController.showResizeCapacityPreview(preview)
+        applyLiveResizePreview(preview)
         let snappedContentSize = PortalViewController.contentSize(
             for: preview.capacity,
             iconLayout: iconLayout
@@ -228,7 +207,48 @@ extension PortalWindowController: NSWindowDelegate {
     }
 
     func windowDidResize(_ notification: Notification) {
-        (window as? PortalWindow)?.enforceLiveResizeConstraint()
+        guard let portalWindow = window as? PortalWindow,
+              portalWindow.enforceLiveResizeConstraint(),
+              let preview = capacityPreview(
+                  for: portalWindow,
+                  frameSize: portalWindow.frame.size
+              ) else {
+            return
+        }
+        applyLiveResizePreview(preview)
+    }
+
+    private func capacityPreview(
+        for window: NSWindow,
+        frameSize: NSSize
+    ) -> GridCapacityPreview? {
+        let proposedContentSize = window.contentRect(
+            forFrameRect: NSRect(origin: .zero, size: frameSize)
+        ).size
+        guard proposedContentSize.width.isFinite,
+              proposedContentSize.height.isFinite else {
+            return nil
+        }
+        let metrics = GridMetrics(
+            iconSize: iconLayout.iconSize,
+            labelFontSize: iconLayout.textSize
+        )
+        let proposedGridSize = NSSize(
+            width: proposedContentSize.width,
+            height: max(0, proposedContentSize.height - PortalViewController.chromeHeight)
+        )
+        do {
+            return try metrics.capacityPreview(for: proposedGridSize)
+        } catch {
+            assertionFailure("Finite AppKit resize geometry must produce a grid capacity: \(error)")
+            return nil
+        }
+    }
+
+    private func applyLiveResizePreview(_ preview: GridCapacityPreview) {
+        pendingResizeCapacity = preview.capacity
+        portalViewController.previewGridCapacity(preview.capacity)
+        portalViewController.showResizeCapacityPreview(preview)
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {
