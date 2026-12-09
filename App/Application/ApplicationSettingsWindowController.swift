@@ -63,6 +63,10 @@ final class ApplicationSettingsWindowController: NSWindowController {
         settingsViewController.selectCategory(category)
     }
 
+    func updateCanCheckForUpdates(_ canCheck: Bool) {
+        settingsViewController.updateCanCheckForUpdates(canCheck)
+    }
+
     func present() {
         guard let window else { return }
         if !window.isVisible {

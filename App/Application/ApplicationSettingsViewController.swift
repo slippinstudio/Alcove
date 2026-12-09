@@ -59,6 +59,7 @@ final class ApplicationSettingsViewController: NSViewController {
     private(set) var contentSeparator = NSBox()
     private(set) var contentStack = NSStackView()
     private weak var transparencyControl: NSSlider?
+    private weak var checkForUpdatesButton: NSButton?
 
     init(
         launchAtLoginController: any LaunchAtLoginControlling,
@@ -545,6 +546,7 @@ final class ApplicationSettingsViewController: NSViewController {
         )
         checkForUpdatesButton.bezelStyle = .rounded
         checkForUpdatesButton.isEnabled = canCheckForUpdates()
+        self.checkForUpdatesButton = checkForUpdatesButton
 
         let copyrightLabel = NSTextField(wrappingLabelWithString: metadata.copyright)
         copyrightLabel.font = .systemFont(ofSize: 12)
@@ -577,6 +579,10 @@ final class ApplicationSettingsViewController: NSViewController {
             container.heightAnchor.constraint(equalTo: view.heightAnchor, constant: -37),
         ])
         container.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+    }
+
+    func updateCanCheckForUpdates(_ canCheck: Bool) {
+        checkForUpdatesButton?.isEnabled = canCheck
     }
 
     @objc

@@ -557,6 +557,32 @@ final class ApplicationSettingsWindowControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testUpdateCanCheckForUpdatesDynamicallyEnablesAboutButton() throws {
+        var canCheck = false
+        let controller = ApplicationSettingsWindowController(
+            launchAtLoginController: LaunchAtLoginControllerSpy(),
+            metadata: ApplicationMetadata(infoDictionary: [:]),
+            applicationIcon: NSImage(size: NSSize(width: 128, height: 128)),
+            canCheckForUpdates: { canCheck }
+        )
+        controller.selectCategory(.about)
+        let button = try XCTUnwrap(
+            descendants(of: controller.settingsViewController.view)
+                .compactMap { $0 as? NSButton }
+                .first { $0.identifier?.rawValue == "application-settings.check-for-updates" }
+        )
+        XCTAssertFalse(button.isEnabled)
+
+        canCheck = true
+        controller.updateCanCheckForUpdates(true)
+        XCTAssertTrue(button.isEnabled)
+
+        controller.updateCanCheckForUpdates(false)
+        XCTAssertFalse(button.isEnabled)
+        controller.close()
+    }
+
+    @MainActor
     private func descendants(of root: NSView) -> [NSView] {
         root.subviews.flatMap { [$0] + descendants(of: $0) }
     }
