@@ -56,14 +56,14 @@ Alcove — нативное приложение macOS для строки ме�
 ### Homebrew
 
 ```bash
-brew tap slippindylan/tap
-brew trust --tap slippindylan/tap
+brew tap slippinstudio/tap
+brew trust --tap slippinstudio/tap
 brew install --cask alcove@beta
 ```
 
 ### DMG
 
-Текущие публичные сборки имеют статус бета-версии. Скачайте последний DMG из [GitHub Releases](https://github.com/SlippinDylan/Alcove/releases), откройте его и перетащите `Alcove.app` в `Applications`.
+Текущие публичные сборки имеют статус бета-версии. Скачайте последний DMG из [GitHub Releases](https://github.com/slippinstudio/Alcove/releases), откройте его и перетащите `Alcove.app` в `Applications`.
 
 Эта бета-версия подписана сертификатом Apple Development, но не нотариально заверена. macOS помечает загруженные приложения атрибутом карантина, поэтому Gatekeeper может заблокировать первый запуск. Если вы доверяете источнику загрузки, сначала щёлкните приложение с удерживаемой клавишей Control и выберите «Открыть». Если карантин всё ещё мешает запуску, выполните:
 
@@ -71,7 +71,7 @@ brew install --cask alcove@beta
 sudo xattr -rd com.apple.quarantine /Applications/Alcove.app
 ```
 
-Доступные версии перечислены в [GitHub Releases](https://github.com/SlippinDylan/Alcove/releases). Список изменений находится в [CHANGELOG.md](../CHANGELOG.md).
+Доступные версии перечислены в [GitHub Releases](https://github.com/slippinstudio/Alcove/releases). Список изменений находится в [CHANGELOG.md](../CHANGELOG.md).
 
 ## Требования и ограничения
 
@@ -90,7 +90,7 @@ sudo xattr -rd com.apple.quarantine /Applications/Alcove.app
 Установите Xcode с SDK macOS 26, затем клонируйте репозиторий и соберите общую схему:
 
 ```bash
-git clone https://github.com/SlippinDylan/Alcove.git
+git clone https://github.com/slippinstudio/Alcove.git
 cd Alcove
 xcodebuild -project Alcove.xcodeproj -scheme Alcove -configuration Debug build
 ```
