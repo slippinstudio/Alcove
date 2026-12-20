@@ -15,8 +15,9 @@ struct PortalLayoutImporter {
         display: DisplayDescriptor
     ) async throws -> [Portal] {
         let backup = try await backupWithValidatedFolderLocations(backup)
+        let visibleFrame = display.visibleFrame
         let spacing = appearance.spacing.points
-        let usableFrame = display.visibleFrame.insetBy(dx: spacing, dy: spacing)
+        let usableFrame = visibleFrame.insetBy(dx: spacing, dy: spacing)
         let iconLayout = PortalIconLayout.fixed(appearance.iconSize)
         var portals: [Portal] = []
         var desiredFrames: [NSRect] = []
@@ -37,12 +38,12 @@ struct PortalLayoutImporter {
                 throw PortalCoordinatorError.placementUnavailable
             }
             let frame = NSRect(
-                x: usableFrame.minX
+                x: visibleFrame.minX
                     + CGFloat(importedPortal.normalizedAnchor.x)
-                    * (usableFrame.width - frameSize.width),
-                y: usableFrame.minY
+                    * (visibleFrame.width - frameSize.width),
+                y: visibleFrame.minY
                     + CGFloat(importedPortal.normalizedAnchor.y)
-                    * (usableFrame.height - frameSize.height),
+                    * (visibleFrame.height - frameSize.height),
                 width: frameSize.width,
                 height: frameSize.height
             )
@@ -64,16 +65,33 @@ struct PortalLayoutImporter {
             desiredFrames.append(frame)
         }
 
-        guard let reflowedFrames = try PortalFrameReflow.reflowedFrames(
-            desiredFrames,
-            visibleFrame: display.visibleFrame,
-            minimumGap: spacing
-        ) else {
-            throw PortalCoordinatorError.placementUnavailable
+        let allDesiredFramesValid = try desiredFrames.indices.allSatisfy { index in
+            let otherFrames = desiredFrames.enumerated().compactMap { otherIndex, otherFrame in
+                otherIndex == index ? nil : otherFrame
+            }
+            return try PortalFrameConstraints.isValidPlacement(
+                frame: desiredFrames[index],
+                visibleFrame: visibleFrame,
+                otherPortalFrames: otherFrames,
+                minimumGap: spacing
+            )
+        }
+        let resolvedFrames: [NSRect]
+        if allDesiredFramesValid {
+            resolvedFrames = desiredFrames
+        } else {
+            guard let reflowedFrames = try PortalFrameReflow.reflowedFrames(
+                desiredFrames,
+                visibleFrame: visibleFrame,
+                minimumGap: spacing
+            ) else {
+                throw PortalCoordinatorError.placementUnavailable
+            }
+            resolvedFrames = reflowedFrames
         }
         for index in portals.indices {
             try portals[index].recordUserPlacement(
-                frame: reflowedFrames[index],
+                frame: resolvedFrames[index],
                 display: display
             )
         }

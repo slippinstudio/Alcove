@@ -100,7 +100,7 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                     currentSnapshot.display(with: $0.placement.homeDisplay) != nil
                 }
                 if reflowablePortals.contains(where: {
-                    $0.iconSize != portalAppearance.iconSize
+                    Self.needsIconSizeResnap($0, targetIconSize: portalAppearance.iconSize)
                 }) {
                     restoredSizePlan = portalIconSizeLayoutPlan(
                         snapshot: currentSnapshot,
@@ -109,7 +109,8 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                         portals: reflowablePortals,
                         referenceFrames: Dictionary(
                             uniqueKeysWithValues: reflowablePortals.map { ($0.id, $0.frame) }
-                        )
+                        ),
+                        preserveHomeDisplay: true
                     )
                 } else {
                     restoredSizePlan = nil
@@ -119,21 +120,21 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
             }
             var portals = storedPortals
             for index in portals.indices {
-                let iconSizeChanged = portals[index].iconSize != portalAppearance.iconSize
-                if iconSizeChanged {
+                let resnapNeeded = Self.needsIconSizeResnap(
+                    portals[index],
+                    targetIconSize: portalAppearance.iconSize
+                )
+                if portals[index].iconSize != portalAppearance.iconSize {
                     portals[index].updateIconSize(portalAppearance.iconSize)
                 }
                 portals[index].updateBackgroundStyle(portalAppearance.backgroundStyle)
                 if let frame = restoredSizePlan?[portals[index].id],
-                   let currentSnapshot {
-                    let display = try LegacyFrameDisplayResolver.resolve(
-                        frame: frame,
-                        in: currentSnapshot
-                    )
+                   let currentSnapshot,
+                   let display = currentSnapshot.display(with: portals[index].placement.homeDisplay) {
                     if frame != portals[index].frame {
                         try portals[index].recordUserPlacement(frame: frame, display: display)
                     }
-                } else if iconSizeChanged {
+                } else if resnapNeeded {
                     portals[index] = try portalSnappingFrame(
                         portals[index],
                         currentSnapshot: currentSnapshot
@@ -304,6 +305,23 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
 
     func occupiedPortalFrames() -> [NSRect] {
         runtimePortalFrames(excluding: nil)
+    }
+
+    func exportablePortals() -> [Portal] {
+        guard case .success(let snapshot) = displaySnapshotProvider() else {
+            return portalStates
+        }
+        let primary = snapshot.primaryDescriptor
+        return portalStates.map { portal in
+            guard let runtimeFrame = spacingLayoutBaseFrames[portal.id]
+                ?? windows[portal.id]?.presentedFrame,
+                  runtimeFrame != portal.frame else {
+                return portal
+            }
+            var copy = portal
+            try? copy.recordUserPlacement(frame: runtimeFrame, display: primary)
+            return copy
+        }
     }
 
     func repairPanelPositions() async throws -> Int {
@@ -758,16 +776,26 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                     windowFrame: pending.frame,
                     visibleFrame: display.visibleFrame
                 )
-                let committedFrame = try PlacementGeometry.restore(
+                let snappedFrame = try PlacementGeometry.restore(
                     record: captured,
                     currentVisibleFrame: display.visibleFrame,
                     gridSpacing: placementGridSpacing(for: portal)
                 )
-                guard try isValidPortalFrame(
-                    committedFrame,
+                let committedFrame: NSRect
+                if try isValidPortalFrame(
+                    snappedFrame,
                     in: displaySnapshot,
                     excluding: portalID
-                ) else {
+                ) {
+                    committedFrame = snappedFrame
+                } else if try isValidPortalFrame(
+                    pending.frame,
+                    in: displaySnapshot,
+                    excluding: portalID
+                ) {
+                    // Grid snapping can push a boundary-flush drag past the edge gap.
+                    committedFrame = pending.frame
+                } else {
                     clearPendingUserPlacement(
                         portalID: portalID,
                         generation: pending.generation
@@ -796,6 +824,7 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                         portalID: portalID,
                         generation: pending.generation
                     )
+                    restorePortalPresentation(portalID)
                     applyDisplayTopology(.success(resolvedSnapshot))
                 }
                 throw error
@@ -1406,7 +1435,8 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
         iconSize: IconSize,
         spacing: CGFloat,
         portals: [Portal]? = nil,
-        referenceFrames: [PortalID: NSRect]? = nil
+        referenceFrames: [PortalID: NSRect]? = nil,
+        preserveHomeDisplay: Bool = false
     ) -> [PortalID: NSRect]? {
         var entries: [PortalLayoutPlanner.IconSizeEntry] = []
         for portal in portals ?? portalStates {
@@ -1417,7 +1447,8 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
             entries.append(.init(
                 id: portal.id,
                 gridCapacity: portal.gridCapacity,
-                referenceFrame: currentFrame
+                referenceFrame: currentFrame,
+                displayIdentity: preserveHomeDisplay ? portal.placement.homeDisplay : nil
             ))
         }
         return PortalLayoutPlanner.iconSizePlan(
@@ -1571,6 +1602,45 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
             y: min(max(proposedY, usableFrame.minY), usableFrame.maxY - size.height)
         )
         return NSRect(origin: origin, size: size)
+    }
+
+    private static func needsIconSizeResnap(
+        _ portal: Portal,
+        targetIconSize: IconSize
+    ) -> Bool {
+        if portal.iconSize != targetIconSize {
+            return true
+        }
+        let targetFrameSize = expectedFrameSize(
+            for: portal.gridCapacity,
+            iconSize: targetIconSize
+        )
+        guard portal.frame.size != targetFrameSize else {
+            return false
+        }
+        // v12 JSON omits icon size, so a stale frame from another preset still
+        // matches that preset's geometry even after PortalStore injects targetIconSize.
+        return [IconSize.small, .medium, .large].contains { otherSize in
+            otherSize != targetIconSize
+                && portal.frame.size == expectedFrameSize(
+                    for: portal.gridCapacity,
+                    iconSize: otherSize
+                )
+        }
+    }
+
+    private static func expectedFrameSize(
+        for gridCapacity: GridCapacity,
+        iconSize: IconSize
+    ) -> NSSize {
+        let contentSize = PortalViewController.contentSize(
+            for: gridCapacity,
+            iconLayout: .fixed(iconSize)
+        )
+        return NSWindow.frameRect(
+            forContentRect: NSRect(origin: .zero, size: contentSize),
+            styleMask: [.resizable]
+        ).size
     }
 
     private static func frame(_ frame: NSRect, withSize size: NSSize) -> NSRect {

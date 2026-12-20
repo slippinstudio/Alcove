@@ -32,7 +32,7 @@ let creationCoordinator = PortalCreationCoordinator(
 )
 let layoutBackupController = ApplicationLayoutBackupController(
     snapshotProvider: {
-        (portalCoordinator.portalStates, applicationPreferencesController.portalAppearance)
+        (portalCoordinator.exportablePortals(), applicationPreferencesController.portalAppearance)
     },
     replaceHandler: { backup in
         try await portalCoordinator.replaceLayout(with: backup)
@@ -56,6 +56,9 @@ let applicationSettingsController = ApplicationSettingsWindowController(
     canCheckForUpdates: { applicationUpdater.canCheckForUpdates },
     onCheckForUpdates: { applicationUpdater.checkForUpdates() }
 )
+applicationUpdater.onCanCheckForUpdatesChanged = { [weak applicationSettingsController] canCheck in
+    applicationSettingsController?.updateCanCheckForUpdates(canCheck)
+}
 applicationPreferencesController.onPortalAppearanceChanged = { appearance in
     guard portalCoordinator.updatePortalAppearance(appearance) else { return false }
     do {

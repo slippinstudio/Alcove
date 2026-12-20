@@ -198,6 +198,7 @@
 "portal.error.unsupported_location" = "請選擇 Mac 內置磁碟上的資料夾";
 "portal.retry" = "重試";
 "portal.locate" = "定位資料夾…";
+"portal.return_to_root" = "返回根目錄";
 "portal.files.operation_failed" = "無法完成檔案操作";
 "portal.files.same_destination" = "此項目已在這個資料夾中。";
 "portal.files.name_conflict" = "這個資料夾中已有同名項目。";

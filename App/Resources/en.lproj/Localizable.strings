@@ -198,6 +198,7 @@
 "portal.error.unsupported_location" = "Choose a folder on this Mac's internal disk";
 "portal.retry" = "Retry";
 "portal.locate" = "Locate Folder…";
+"portal.return_to_root" = "Return to Folder";
 "portal.files.operation_failed" = "Unable to Complete File Operation";
 "portal.files.same_destination" = "The item is already in this folder.";
 "portal.files.name_conflict" = "An item with the same name already exists in this folder.";

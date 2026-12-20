@@ -25,10 +25,10 @@ export function renderCask(versionValue, sha256) {
   version "${version.value}"
   sha256 "${sha256}"
 
-  url "https://github.com/SlippinDylan/Alcove/releases/download/v#{version}/Alcove.#{version}.dmg"
+  url "https://github.com/slippinstudio/Alcove/releases/download/v#{version}/Alcove.#{version}.dmg"
   name "Alcove"
   desc "Menu-bar utility for desktop folder portals"
-  homepage "https://github.com/SlippinDylan/Alcove"
+  homepage "https://github.com/slippinstudio/Alcove"
 
   auto_updates true
   depends_on arch: :arm64

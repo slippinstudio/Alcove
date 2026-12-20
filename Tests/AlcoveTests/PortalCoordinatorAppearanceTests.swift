@@ -552,4 +552,197 @@ extension PortalCoordinatorTests {
         XCTAssertEqual(coordinator.portalStates[0].placement.homeDisplay, portal.placement.homeDisplay)
     }
 
+    @MainActor
+    func testRestartAfterIncreasingGlobalIconSizeExpandsV12PortalFrameForSavedCapacity() async throws {
+        try await withPortalDirectory { directory in
+            let storeURL = directory.appendingPathComponent("portals.json")
+            let display = DisplayDescriptor(
+                identity: DisplayIdentity(rawValue: UUID().uuidString),
+                visibleFrame: coordinatorTestDisplay.visibleFrame
+            )
+            let capacity = try GridCapacity(columns: 6, rows: 2)
+            let mediumContent = PortalViewController.contentSize(
+                for: capacity,
+                iconLayout: .fixed(.medium)
+            )
+            let mediumSize = NSWindow.frameRect(
+                forContentRect: NSRect(origin: .zero, size: mediumContent),
+                styleMask: [.resizable]
+            ).size
+            let mediumPortal = try Portal(
+                folderURL: directory,
+                frame: NSRect(origin: NSPoint(x: 40, y: 200), size: mediumSize),
+                display: display,
+                iconLayout: .fixed(.medium),
+                gridCapacity: capacity
+            )
+            try await PortalStore(
+                url: storeURL,
+                globalIconSize: .medium,
+                globalBackgroundStyle: .standard
+            ).save([mediumPortal])
+
+            var largeAppearance = PortalAppearancePreferences.defaults
+            largeAppearance.iconSize = .large
+            let relaunchedStore = PortalStore(
+                url: storeURL,
+                globalIconSize: largeAppearance.iconSize,
+                globalBackgroundStyle: largeAppearance.backgroundStyle
+            )
+            let factory = PortalWindowFactorySpy()
+            let snapshot = try DisplaySnapshot(
+                displays: [display],
+                primaryDisplay: display.identity
+            )
+            let coordinator = PortalCoordinator(
+                store: relaunchedStore,
+                windowFactory: factory,
+                portalAppearance: largeAppearance,
+                displaySnapshotProvider: { .success(snapshot) }
+            )
+
+            try await coordinator.restorePortals()
+
+            let largeContent = PortalViewController.contentSize(
+                for: capacity,
+                iconLayout: .fixed(.large)
+            )
+            let expectedLargeSize = NSWindow.frameRect(
+                forContentRect: NSRect(origin: .zero, size: largeContent),
+                styleMask: [.resizable]
+            ).size
+            XCTAssertEqual(coordinator.portalStates[0].frame.size, expectedLargeSize)
+            XCTAssertEqual(factory.windows[0].presentedFrame?.size, expectedLargeSize)
+        }
+    }
+
+    @MainActor
+    func testRestartAfterIconSizeChangeWithSwappedPrimaryPreservesHomeDisplayPlacement() async throws {
+        try await withPortalDirectory { directory in
+            let storeURL = directory.appendingPathComponent("portals.json")
+            let displayA = DisplayDescriptor(
+                identity: DisplayIdentity(rawValue: UUID().uuidString.lowercased()),
+                visibleFrame: NSRect(x: 0, y: 0, width: 1440, height: 900)
+            )
+            let displayB = DisplayDescriptor(
+                identity: DisplayIdentity(rawValue: UUID().uuidString.lowercased()),
+                visibleFrame: NSRect(x: 0, y: 0, width: 1440, height: 900)
+            )
+            let capacity = try GridCapacity(columns: 4, rows: 1)
+            let mediumContent = PortalViewController.contentSize(
+                for: capacity,
+                iconLayout: .fixed(.medium)
+            )
+            let mediumSize = NSWindow.frameRect(
+                forContentRect: NSRect(origin: .zero, size: mediumContent),
+                styleMask: [.resizable]
+            ).size
+            var portal = try Portal(
+                folderURL: directory,
+                frame: NSRect(origin: NSPoint(x: 40, y: 200), size: mediumSize),
+                display: displayB,
+                iconLayout: .fixed(.medium),
+                gridCapacity: capacity
+            )
+            try portal.recordUserPlacement(
+                frame: NSRect(origin: NSPoint(x: 100, y: 300), size: mediumSize),
+                display: displayA
+            )
+            try await PortalStore(
+                url: storeURL,
+                globalIconSize: .medium,
+                globalBackgroundStyle: .standard
+            ).save([portal])
+
+            var largeAppearance = PortalAppearancePreferences.defaults
+            largeAppearance.iconSize = .large
+            let relaunchedStore = PortalStore(
+                url: storeURL,
+                globalIconSize: largeAppearance.iconSize,
+                globalBackgroundStyle: largeAppearance.backgroundStyle
+            )
+            let swappedSnapshot = try DisplaySnapshot(
+                displays: [displayB, displayA],
+                primaryDisplay: displayB.identity
+            )
+            let coordinator = PortalCoordinator(
+                store: relaunchedStore,
+                windowFactory: PortalWindowFactorySpy(),
+                portalAppearance: largeAppearance,
+                displaySnapshotProvider: { .success(swappedSnapshot) }
+            )
+
+            try await coordinator.restorePortals()
+
+            let restored = try XCTUnwrap(coordinator.portalStates.first)
+            XCTAssertEqual(restored.placement.homeDisplay, displayA.identity)
+            XCTAssertEqual(
+                restored.placement.framesByDisplay[displayB.identity]?.absoluteFrame,
+                portal.placement.framesByDisplay[displayB.identity]?.absoluteFrame
+            )
+        }
+    }
+
+    @MainActor
+    func testIconSizeIncreaseWithAdjacentPortalsUpdatesExportableAndStateFrames() async throws {
+        let capacity = GridCapacity.minimum
+        let mediumContent = PortalViewController.contentSize(
+            for: capacity,
+            iconLayout: .fixed(.medium)
+        )
+        let mediumSize = NSWindow.frameRect(
+            forContentRect: NSRect(origin: .zero, size: mediumContent),
+            styleMask: [.resizable]
+        ).size
+        let spacing = PortalAppearancePreferences.defaults.spacing.points
+        let visibleFrame = coordinatorTestDisplay.visibleFrame
+        let upperFrame = NSRect(
+            x: visibleFrame.minX + spacing,
+            y: visibleFrame.maxY - spacing - mediumSize.height,
+            width: mediumSize.width,
+            height: mediumSize.height
+        )
+        let lowerFrame = NSRect(
+            x: upperFrame.minX,
+            y: upperFrame.minY - spacing - mediumSize.height,
+            width: mediumSize.width,
+            height: mediumSize.height
+        )
+        let upper = try Portal(
+            folderURL: URL(fileURLWithPath: "/tmp/upper"),
+            frame: upperFrame,
+            display: coordinatorTestDisplay,
+            iconLayout: .fixed(.medium),
+            gridCapacity: capacity
+        )
+        let lower = try Portal(
+            folderURL: URL(fileURLWithPath: "/tmp/lower"),
+            frame: lowerFrame,
+            display: coordinatorTestDisplay,
+            iconLayout: .fixed(.medium),
+            gridCapacity: capacity
+        )
+        let snapshot = try DisplaySnapshot(
+            displays: [coordinatorTestDisplay],
+            primaryDisplay: coordinatorTestDisplay.identity
+        )
+        let factory = PortalWindowFactorySpy()
+        let coordinator = PortalCoordinator(
+            store: PortalStoreSpy(portals: [upper, lower]),
+            windowFactory: factory,
+            displaySnapshotProvider: { .success(snapshot) }
+        )
+        try await coordinator.restorePortals()
+
+        var largeAppearance = PortalAppearancePreferences.defaults
+        largeAppearance.iconSize = .large
+        XCTAssertTrue(coordinator.updatePortalAppearance(largeAppearance))
+
+        let presentedFrames = try factory.windows.map { try XCTUnwrap($0.presentedFrame) }
+        let exportFrames = coordinator.exportablePortals().map(\.frame)
+        XCTAssertEqual(exportFrames, presentedFrames)
+        XCTAssertFalse(exportFrames[0].intersects(exportFrames[1]))
+        XCTAssertGreaterThanOrEqual(exportFrames[0].minY - exportFrames[1].maxY, spacing - 0.001)
+    }
+
 }

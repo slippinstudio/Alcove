@@ -56,14 +56,14 @@ Alcove 是原生 macOS 選單列 App，能將選定的本機資料夾留在桌�
 ### Homebrew
 
 ```bash
-brew tap slippindylan/tap
-brew trust --tap slippindylan/tap
+brew tap slippinstudio/tap
+brew trust --tap slippinstudio/tap
 brew install --cask alcove@beta
 ```
 
 ### DMG
 
-目前公開版本仍是 Beta。請從 [GitHub Releases](https://github.com/SlippinDylan/Alcove/releases) 下載最新 DMG，開啟後將 `Alcove.app` 拖入 `Applications`。
+目前公開版本仍是 Beta。請從 [GitHub Releases](https://github.com/slippinstudio/Alcove/releases) 下載最新 DMG，開啟後將 `Alcove.app` 拖入 `Applications`。
 
 這個 beta 版本使用 Apple Development 憑證簽署，但沒有經過公證。macOS 會為從網路下載的 App 加上隔離屬性，因此 Gatekeeper 可能阻止第一次開啟。如果你信任下載來源，請先按住 Control 點按 App 並選擇「打開」。若隔離屬性仍阻止啟動，可執行：
 
@@ -71,7 +71,7 @@ brew install --cask alcove@beta
 sudo xattr -rd com.apple.quarantine /Applications/Alcove.app
 ```
 
-可用版本列在 [GitHub Releases](https://github.com/SlippinDylan/Alcove/releases)，變更記錄見 [CHANGELOG.md](../CHANGELOG.md)。
+可用版本列在 [GitHub Releases](https://github.com/slippinstudio/Alcove/releases)，變更記錄見 [CHANGELOG.md](../CHANGELOG.md)。
 
 ## 系統需求和限制
 
@@ -90,7 +90,7 @@ sudo xattr -rd com.apple.quarantine /Applications/Alcove.app
 安裝含 macOS 26 SDK 的 Xcode，然後複製儲存庫並建置共用 scheme：
 
 ```bash
-git clone https://github.com/SlippinDylan/Alcove.git
+git clone https://github.com/slippinstudio/Alcove.git
 cd Alcove
 xcodebuild -project Alcove.xcodeproj -scheme Alcove -configuration Debug build
 ```

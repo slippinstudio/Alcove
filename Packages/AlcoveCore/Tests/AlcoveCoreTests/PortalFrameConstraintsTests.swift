@@ -214,4 +214,37 @@ final class PortalFrameConstraintsTests: XCTestCase {
             )
         }
     }
+
+    func testFloatingPointCollisionSnapsToExactBoundaryWithoutOvershoot() throws {
+        // 4 + 82 * (56 / 82) == 60.00000000000001 in IEEE 754 Double arithmetic.
+        let wideVisible = CGRect(x: 0, y: 0, width: 1000, height: 600)
+        let initial = CGRect(x: 4, y: 200, width: 100, height: 100)
+        let proposed = CGRect(x: 86, y: 200, width: 100, height: 100)
+        let obstacle = CGRect(x: 172, y: 200, width: 100, height: 100)
+
+        let stopped = try PortalFrameConstraints.constrainedDragFrame(
+            initialFrame: initial,
+            proposedFrame: proposed,
+            visibleFrame: wideVisible,
+            otherPortalFrames: [obstacle],
+            minimumGap: 12
+        )
+
+        XCTAssertEqual(stopped.origin.x, 60)
+        XCTAssertTrue(try PortalFrameConstraints.isValidPlacement(
+            frame: stopped,
+            visibleFrame: wideVisible,
+            otherPortalFrames: [obstacle],
+            minimumGap: 12
+        ))
+
+        let followUp = try PortalFrameConstraints.constrainedDragFrame(
+            initialFrame: stopped,
+            proposedFrame: CGRect(x: 80, y: 200, width: 100, height: 100),
+            visibleFrame: wideVisible,
+            otherPortalFrames: [obstacle],
+            minimumGap: 12
+        )
+        XCTAssertEqual(followUp.origin.x, 60)
+    }
 }

@@ -56,14 +56,14 @@ Alcove は、選んだローカルフォルダをデスクトップに表示す�
 ### Homebrew
 
 ```bash
-brew tap slippindylan/tap
-brew trust --tap slippindylan/tap
+brew tap slippinstudio/tap
+brew trust --tap slippinstudio/tap
 brew install --cask alcove@beta
 ```
 
 ### DMG
 
-現在公開されているビルドはベータ版です。[GitHub Releases](https://github.com/SlippinDylan/Alcove/releases) から最新の DMG をダウンロードし、開いてから `Alcove.app` を `Applications` にドラッグしてください。
+現在公開されているビルドはベータ版です。[GitHub Releases](https://github.com/slippinstudio/Alcove/releases) から最新の DMG をダウンロードし、開いてから `Alcove.app` を `Applications` にドラッグしてください。
 
 このベータ版は Apple Development 証明書で署名されていますが、公証されていません。macOS はダウンロードしたアプリに隔離属性を付けるため、Gatekeeper が初回起動を妨げることがあります。ダウンロード元を信頼できる場合は、まず Control キーを押しながらアプリをクリックし、「開く」を選んでください。それでも隔離属性によって起動できない場合は、次を実行します。
 
@@ -71,7 +71,7 @@ brew install --cask alcove@beta
 sudo xattr -rd com.apple.quarantine /Applications/Alcove.app
 ```
 
-公開済みのリリースは [GitHub Releases](https://github.com/SlippinDylan/Alcove/releases) に掲載しています。変更内容は [CHANGELOG.md](../CHANGELOG.md) を参照してください。
+公開済みのリリースは [GitHub Releases](https://github.com/slippinstudio/Alcove/releases) に掲載しています。変更内容は [CHANGELOG.md](../CHANGELOG.md) を参照してください。
 
 ## 動作環境と制限
 
@@ -90,7 +90,7 @@ sudo xattr -rd com.apple.quarantine /Applications/Alcove.app
 macOS 26 SDK を含む Xcode をインストールしてから、リポジトリを複製し、共有スキームをビルドします。
 
 ```bash
-git clone https://github.com/SlippinDylan/Alcove.git
+git clone https://github.com/slippinstudio/Alcove.git
 cd Alcove
 xcodebuild -project Alcove.xcodeproj -scheme Alcove -configuration Debug build
 ```

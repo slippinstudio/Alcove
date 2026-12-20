@@ -358,4 +358,90 @@ extension PortalViewControllerTests {
         XCTAssertTrue(grid.selectionState.selectedIDs.isEmpty)
     }
 
+    @MainActor
+    func testMissingSubfolderOffersReturnToRootWithoutRelocatingTab() async throws {
+        let root = URL(fileURLWithPath: "/tmp/nav-root")
+        let child = root.appendingPathComponent("Child", isDirectory: true)
+        let folder = FileItem(url: child, name: "Child", isDirectory: true, isHidden: false)
+        let rootItem = FileItem(
+            url: root.appendingPathComponent("root.txt"),
+            name: "root.txt",
+            isDirectory: false,
+            isHidden: false
+        )
+        let grid = FileGridViewController()
+        let enumerator = SwitchableFolderEnumerator(
+            itemsByRoot: [root: [folder, rootItem], child: []],
+            failingRoots: [:]
+        )
+        let portal = try Portal(
+            folderURL: root,
+            frame: CGRect(x: 0, y: 0, width: 420, height: 360),
+            display: testDisplay
+        )
+        let controller = PortalViewController(
+            portal: portal,
+            loadingCoordinator: FolderLoadingCoordinator(enumerator: enumerator),
+            gridViewController: grid
+        )
+        var locateCalls = 0
+        controller.onLocateFolderRequested = { _ in locateCalls += 1 }
+        controller.loadView()
+        await controller.reload()
+
+        grid.handleClick(index: 0, modifiers: [], clickCount: 2)
+        controller.stopObservation()
+        let metadata = FolderErrorMetadata(
+            error: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))
+        )
+        await enumerator.setError(.folderNotFound(url: child, metadata: metadata), for: child)
+        await controller.reload()
+
+        XCTAssertEqual(controller.recoveryAction, .returnToRoot)
+        controller.performRecoveryAction()
+        XCTAssertEqual(locateCalls, 0)
+
+        let pathBar = try XCTUnwrap(
+            descendants(of: controller.view).compactMap { $0 as? FolderPathBarView }.first
+        )
+        XCTAssertEqual(pathBar.displayedPath, "/tmp/nav-root")
+        controller.stopObservation()
+        await controller.reload()
+        XCTAssertEqual(controller.presentationState, .items(2))
+    }
+
+}
+
+private actor SwitchableFolderEnumerator: FolderEnumerating {
+    private var itemsByRoot: [URL: [FileItem]]
+    private var errorsByRoot: [URL: FolderAccessError]
+
+    init(
+        itemsByRoot: [URL: [FileItem]],
+        failingRoots: [URL: FolderAccessError]
+    ) {
+        self.itemsByRoot = itemsByRoot
+        errorsByRoot = failingRoots
+    }
+
+    func setError(_ error: FolderAccessError?, for root: URL) {
+        errorsByRoot[root] = error
+    }
+
+    func enumerate(
+        root: URL,
+        showHidden: Bool,
+        sortOrder: PortalSortOrder,
+        generation: UInt64
+    ) async throws -> FolderEnumerationResult {
+        if let error = errorsByRoot[root] {
+            throw error
+        }
+        return FolderEnumerationResult(
+            root: root,
+            generation: generation,
+            items: itemsByRoot[root] ?? [],
+            itemDiagnostics: []
+        )
+    }
 }

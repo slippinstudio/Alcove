@@ -171,8 +171,45 @@ final class FileGridViewControllerTests: XCTestCase {
 
     @MainActor
     func testKeyCodesMapToFinderCommands() {
-        XCTAssertEqual(FileCollectionView.command(keyCode: 0, modifiers: .command), .selectAll)
-        XCTAssertEqual(FileCollectionView.command(keyCode: 31, modifiers: .command), .openSelection)
+        XCTAssertEqual(
+            FileCollectionView.command(
+                keyCode: 0,
+                modifiers: .command,
+                charactersIgnoringModifiers: "a"
+            ),
+            .selectAll
+        )
+        XCTAssertEqual(
+            FileCollectionView.command(
+                keyCode: 12,
+                modifiers: .command,
+                charactersIgnoringModifiers: "a"
+            ),
+            .selectAll
+        )
+        XCTAssertEqual(
+            FileCollectionView.command(
+                keyCode: 31,
+                modifiers: .command,
+                charactersIgnoringModifiers: "o"
+            ),
+            .openSelection
+        )
+        XCTAssertEqual(
+            FileCollectionView.command(
+                keyCode: 33,
+                modifiers: .command,
+                charactersIgnoringModifiers: "o"
+            ),
+            .openSelection
+        )
+        XCTAssertNil(
+            FileCollectionView.command(
+                keyCode: 31,
+                modifiers: .command,
+                charactersIgnoringModifiers: "r"
+            )
+        )
         XCTAssertEqual(FileCollectionView.command(keyCode: 125, modifiers: .command), .openSelection)
         XCTAssertEqual(FileCollectionView.command(keyCode: 123, modifiers: .shift), .moveLeft(extending: true))
         XCTAssertEqual(FileCollectionView.command(keyCode: 36, modifiers: []), .renameSelection)

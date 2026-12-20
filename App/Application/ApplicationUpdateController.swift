@@ -12,6 +12,8 @@ protocol ApplicationUpdating: AnyObject {
 final class ApplicationUpdateController: NSObject, ApplicationUpdating, SPUUpdaterDelegate {
     private let allowedUpdateChannels: Set<String>
     private var updaterController: SPUStandardUpdaterController?
+    private var canCheckForUpdatesObservation: NSKeyValueObservation?
+    var onCanCheckForUpdatesChanged: (@MainActor (Bool) -> Void)?
 
     init(
         updaterEnabled: Bool = (Bundle.main.object(
@@ -24,11 +26,21 @@ final class ApplicationUpdateController: NSObject, ApplicationUpdating, SPUUpdat
         allowedUpdateChannels = Self.allowedChannels(for: updateChannel)
         super.init()
         if updaterEnabled {
-            updaterController = SPUStandardUpdaterController(
+            let controller = SPUStandardUpdaterController(
                 startingUpdater: true,
                 updaterDelegate: self,
                 userDriverDelegate: nil
             )
+            updaterController = controller
+            canCheckForUpdatesObservation = controller.updater.observe(
+                \.canCheckForUpdates,
+                options: [.new]
+            ) { [weak self] _, change in
+                guard let canCheck = change.newValue else { return }
+                Task { @MainActor [weak self] in
+                    self?.onCanCheckForUpdatesChanged?(canCheck)
+                }
+            }
         }
     }
 

@@ -347,4 +347,32 @@ extension TabBarViewTests {
         XCTAssertEqual(tints, [.blue])
     }
 
+    @MainActor
+    func testSettingsWindowControllerResyncsControlsOnRollbackWithUnchangedPortal() throws {
+        let tabBar = TabBarView(frame: .zero)
+        let tab = makeTab(name: "Folder")
+        var portal = try makePortal(tabs: [tab], selected: tab.id)
+        portal.updateSortOrder(.creationDate)
+        portal.updateTint(.blue)
+        tabBar.configure(with: portal)
+        defer { tabBar.closeSettingsWindow() }
+
+        let windowController = try settingsController(in: tabBar)
+        let settings = windowController.settingsViewController
+        settings.sortOptionButtons[0].performClick(nil)
+        XCTAssertEqual(settings.sortOptionButtons[0].state, .on)
+
+        windowController.update(portal)
+        XCTAssertEqual(settings.sortOptionButtons.map(\.state), [.off, .off, .on])
+
+        settings.selectCategory(.style)
+        settings.tintOptionButtons[0].performClick(nil)
+        XCTAssertTrue(settings.tintOptionButtons[0].isOptionSelected)
+
+        windowController.update(portal)
+        XCTAssertEqual(settings.tintOptionButtons.map(\.isOptionSelected), [
+            false, false, false, false, false, true, false, false,
+        ])
+    }
+
 }

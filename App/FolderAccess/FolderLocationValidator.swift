@@ -45,17 +45,28 @@ struct FolderLocationValidator {
         .volumeIsEjectableKey,
     ]
 
-    func validate(_ url: URL) async throws -> URL {
+    func validate(_ url: URL, within mappedRoot: URL? = nil) async throws -> URL {
         try await withCheckedThrowingContinuation {
             (continuation: CheckedContinuation<URL, Error>) in
             Self.queue.async {
                 do {
-                    continuation.resume(returning: try Self.validateSynchronously(url))
+                    continuation.resume(
+                        returning: try Self.validateSynchronously(url, within: mappedRoot)
+                    )
                 } catch {
                     continuation.resume(throwing: error)
                 }
             }
         }
+    }
+
+    static func isContained(_ candidateURL: URL, within rootURL: URL) -> Bool {
+        let candidateComponents = candidateURL.standardizedFileURL.pathComponents
+        let rootComponents = rootURL.standardizedFileURL.pathComponents
+        guard candidateComponents.count >= rootComponents.count else {
+            return false
+        }
+        return Array(candidateComponents.prefix(rootComponents.count)) == rootComponents
     }
 
     func validateForRestoration(_ url: URL) async throws -> URL {
@@ -67,8 +78,23 @@ struct FolderLocationValidator {
         }
     }
 
-    private static func validateSynchronously(_ url: URL) throws -> URL {
+    private static func validateSynchronously(
+        _ url: URL,
+        within mappedRoot: URL?
+    ) throws -> URL {
         let resolvedURL = url.resolvingSymlinksInPath().standardizedFileURL
+        if let mappedRoot {
+            let mappedRootAttributes = try? FileManager.default.attributesOfItem(
+                atPath: mappedRoot.standardizedFileURL.path
+            )
+            if mappedRootAttributes?[.type] as? FileAttributeType == .typeSymbolicLink {
+                throw FolderAccessError.folderReplaced(url: url.standardizedFileURL)
+            }
+            let resolvedMappedRoot = mappedRoot.resolvingSymlinksInPath().standardizedFileURL
+            guard Self.isContained(resolvedURL, within: resolvedMappedRoot) else {
+                throw FolderAccessError.folderReplaced(url: url.standardizedFileURL)
+            }
+        }
         let values: URLResourceValues
         do {
             values = try resolvedURL.resourceValues(forKeys: Self.resourceKeys)

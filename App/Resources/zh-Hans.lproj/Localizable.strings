@@ -198,6 +198,7 @@
 "portal.error.unsupported_location" = "请选择 Mac 内置磁盘上的文件夹";
 "portal.retry" = "重试";
 "portal.locate" = "定位文件夹…";
+"portal.return_to_root" = "返回根目录";
 "portal.files.operation_failed" = "无法完成文件操作";
 "portal.files.same_destination" = "该项目已在此文件夹中。";
 "portal.files.name_conflict" = "此文件夹中已有同名项目。";

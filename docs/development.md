@@ -149,7 +149,7 @@ Release 使用仓库 Secrets 中的 Apple Development P12 和临时 keychain，�
 
 ### 5.3 分发元数据
 
-Release 发布后，独立且可重跑的 metadata workflow 会验证已发布制品，生成签名 appcast，并更新 `SlippinDylan/homebrew-tap`：
+Release 发布后，独立且可重跑的 metadata workflow 会验证已发布制品，生成签名 appcast，并更新 `slippinstudio/homebrew-tap`：
 
 - stable → `alcove.rb`
 - alpha → `alcove@alpha.rb`

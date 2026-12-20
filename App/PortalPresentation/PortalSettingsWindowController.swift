@@ -53,7 +53,6 @@ final class PortalSettingsWindowController: NSWindowController {
     }
 
     func update(_ portal: Portal) {
-        guard self.portal != portal else { return }
         self.portal = portal
         settingsViewController.update(portal)
     }

@@ -207,6 +207,25 @@ final class PortalStoreTests: XCTestCase {
         }
     }
 
+    func testUnreadableStoreDoesNotTreatPermissionFailureAsEmptyFirstLaunch() async throws {
+        let storeURL = URL(fileURLWithPath: "/tmp/alcove-unreadable-\(UUID().uuidString)/portals.json")
+        let store = PortalStore(
+            url: storeURL,
+            fileSystem: PermissionDeniedReadFileSystem()
+        )
+
+        do {
+            _ = try await store.load()
+            XCTFail("Permission failure must surface as readFailed rather than empty []")
+        } catch let error as PortalStoreError {
+            guard case .readFailed(let url, let metadata) = error else {
+                return XCTFail("Expected readFailed, got \(error)")
+            }
+            XCTAssertEqual(url, storeURL)
+            XCTAssertEqual(metadata.code, NSFileReadNoPermissionError)
+        }
+    }
+
     var primaryDisplay: DisplayDescriptor {
         DisplayDescriptor(
             identity: DisplayIdentity(rawValue: primaryDisplayUUID),
@@ -340,6 +359,24 @@ struct ReplaceFailingFileSystem: PortalStoreFileSystem {
         throw NSError(domain: "PortalStoreTests", code: 1)
     }
     func removeItem(at url: URL) throws { try base.removeItem(at: url) }
+}
+
+struct PermissionDeniedReadFileSystem: PortalStoreFileSystem {
+    func fileExists(at url: URL) -> Bool { false }
+    func createDirectory(at url: URL) throws {}
+    func readData(at url: URL) throws -> Data {
+        throw NSError(
+            domain: NSCocoaErrorDomain,
+            code: NSFileReadNoPermissionError,
+            userInfo: [
+                NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
+            ]
+        )
+    }
+    func writeData(_ data: Data, to url: URL) throws {}
+    func moveItem(at sourceURL: URL, to destinationURL: URL) throws {}
+    func replaceItem(at destinationURL: URL, with sourceURL: URL) throws {}
+    func removeItem(at url: URL) throws {}
 }
 
 func withStoreDirectory(

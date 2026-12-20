@@ -56,14 +56,14 @@ Left-click anywhere in a portal or choose **Show** in the menu bar to bring it a
 ### Homebrew
 
 ```bash
-brew tap slippindylan/tap
-brew trust --tap slippindylan/tap
+brew tap slippinstudio/tap
+brew trust --tap slippinstudio/tap
 brew install --cask alcove@beta
 ```
 
 ### DMG
 
-The current public builds are beta releases. Download the latest DMG from [GitHub Releases](https://github.com/SlippinDylan/Alcove/releases), open it, and drag `Alcove.app` to `Applications`.
+The current public builds are beta releases. Download the latest DMG from [GitHub Releases](https://github.com/slippinstudio/Alcove/releases), open it, and drag `Alcove.app` to `Applications`.
 
 This beta is signed with an Apple Development certificate but is not notarized. macOS marks downloaded apps with a quarantine attribute, so Gatekeeper may prevent the first launch. If you trust the download, first try Control-clicking the app and choosing **Open**. If quarantine still blocks it, run:
 
@@ -71,7 +71,7 @@ This beta is signed with an Apple Development certificate but is not notarized. 
 sudo xattr -rd com.apple.quarantine /Applications/Alcove.app
 ```
 
-Available releases are listed on [GitHub Releases](https://github.com/SlippinDylan/Alcove/releases). Changes are recorded in [CHANGELOG.md](CHANGELOG.md).
+Available releases are listed on [GitHub Releases](https://github.com/slippinstudio/Alcove/releases). Changes are recorded in [CHANGELOG.md](CHANGELOG.md).
 
 ## Requirements and limits
 
@@ -90,7 +90,7 @@ External, removable, ejectable, and network volumes are not supported. macOS may
 Install Xcode with the macOS 26 SDK, then clone the repository and build the shared scheme:
 
 ```bash
-git clone https://github.com/SlippinDylan/Alcove.git
+git clone https://github.com/slippinstudio/Alcove.git
 cd Alcove
 xcodebuild -project Alcove.xcodeproj -scheme Alcove -configuration Debug build
 ```

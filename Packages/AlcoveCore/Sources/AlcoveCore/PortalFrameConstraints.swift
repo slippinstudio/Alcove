@@ -102,19 +102,25 @@ public enum PortalFrameConstraints {
             y: targetOrigin.y - initialOrigin.y
         )
 
-        let stoppingTime = forbiddenOriginFrames.compactMap {
-            firstIntersectionTime(
+        let collisions = forbiddenOriginFrames.compactMap {
+            firstIntersection(
                 origin: initialOrigin,
                 movement: movement,
                 forbiddenOriginFrame: $0
             )
-        }.min()
+        }
 
         let resolvedOrigin: CGPoint
-        if let stoppingTime {
+        if let stoppingTime = collisions.map(\.time).min() {
+            var snapX: CGFloat?
+            var snapY: CGFloat?
+            for collision in collisions where collision.time == stoppingTime {
+                snapX = snapX ?? collision.snapX
+                snapY = snapY ?? collision.snapY
+            }
             resolvedOrigin = CGPoint(
-                x: initialOrigin.x + movement.x * stoppingTime,
-                y: initialOrigin.y + movement.y * stoppingTime
+                x: snapX ?? (initialOrigin.x + movement.x * stoppingTime),
+                y: snapY ?? (initialOrigin.y + movement.y * stoppingTime)
             )
         } else {
             resolvedOrigin = targetOrigin
@@ -202,14 +208,20 @@ public enum PortalFrameConstraints {
         )
     }
 
+    private struct DragCollision {
+        let time: CGFloat
+        let snapX: CGFloat?
+        let snapY: CGFloat?
+    }
+
     /// Returns the first point in `0...1` where the origin path enters a
-    /// forbidden rectangle. Edges are legal: an entry time therefore places the
-    /// moving portal exactly at the requested gap rather than one point before it.
-    private static func firstIntersectionTime(
+    /// forbidden rectangle, along with exact axis-aligned boundary coordinates
+    /// so floating-point rounding cannot push the stopping origin past the edge.
+    private static func firstIntersection(
         origin: CGPoint,
         movement: CGPoint,
         forbiddenOriginFrame: CGRect
-    ) -> CGFloat? {
+    ) -> DragCollision? {
         let horizontal = intersectionTimes(
             origin: origin.x,
             movement: movement.x,
@@ -231,7 +243,20 @@ public enum PortalFrameConstraints {
         guard entry < exit, exit > 0, entry < 1 else {
             return nil
         }
-        return max(0, entry)
+        guard entry > 0 else {
+            return DragCollision(time: 0, snapX: nil, snapY: nil)
+        }
+        let snapX: CGFloat? = if horizontal.entry >= vertical.entry, movement.x != 0 {
+            movement.x > 0 ? forbiddenOriginFrame.minX : forbiddenOriginFrame.maxX
+        } else {
+            nil
+        }
+        let snapY: CGFloat? = if vertical.entry >= horizontal.entry, movement.y != 0 {
+            movement.y > 0 ? forbiddenOriginFrame.minY : forbiddenOriginFrame.maxY
+        } else {
+            nil
+        }
+        return DragCollision(time: entry, snapX: snapX, snapY: snapY)
     }
 
     /// Finds the interval during which one coordinate lies strictly inside the
