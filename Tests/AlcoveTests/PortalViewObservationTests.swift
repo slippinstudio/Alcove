@@ -300,6 +300,41 @@ extension PortalViewControllerTests {
         }
     }
 
+    @MainActor
+    func testUpdatingToEmptyPortalDuringInFlightLoadKeepsEmptyPortalState() async throws {
+        try await withObservedPortalDirectory { root in
+            let enumerator = GatedSortFolderEnumerator()
+            let portal = try Portal(
+                folderURL: root,
+                frame: CGRect(x: 0, y: 0, width: 320, height: 240),
+                display: testDisplay
+            )
+            let emptyPortal = try Portal(
+                id: portal.id,
+                frame: portal.frame,
+                display: testDisplay
+            )
+            let controller = PortalViewController(
+                portal: portal,
+                loadingCoordinator: FolderLoadingCoordinator(enumerator: enumerator)
+            )
+            controller.loadView()
+            controller.viewDidAppear()
+            defer { controller.stopObservation() }
+
+            await enumerator.waitForFirstEnumeration()
+            XCTAssertEqual(controller.presentationState, .loading)
+
+            controller.updatePortal(emptyPortal)
+            XCTAssertEqual(controller.presentationState, .emptyPortal)
+
+            await enumerator.resumeAll()
+            try await Task.sleep(for: .milliseconds(50))
+
+            XCTAssertEqual(controller.presentationState, .emptyPortal)
+        }
+    }
+
 }
 
 private actor GatedSortFolderEnumerator: FolderEnumerating {

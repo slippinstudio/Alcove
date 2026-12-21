@@ -710,7 +710,7 @@ final class PortalViewController: NSViewController {
         presentationState = .emptyPortal
         presentedTabID = nil
         recoveryAction = nil
-        observationCoordinator.stop()
+        stopObservation()
         gridViewController.setItems([])
         gridViewController.view.isHidden = true
         stateLabel.isHidden = true
