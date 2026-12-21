@@ -38,61 +38,6 @@
         "enabled" : true,
         "value" : 0.5
       }
-    },
-    {
-      "hidden" : true,
-      "layers" : [
-        {
-          "glass" : false,
-          "hidden" : false,
-          "image-name" : "mascot-window-niche.png",
-          "name" : "mascot-window-niche",
-          "position" : {
-            "scale" : 0.8,
-            "translation-in-points" : [
-              7.2000000000000455,
-              16.049999999999955
-            ]
-          }
-        }
-      ],
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
-      },
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.5
-      }
-    },
-    {
-      "hidden" : true,
-      "layers" : [
-        {
-          "blend-mode" : "normal",
-          "fill" : "automatic",
-          "glass" : false,
-          "hidden" : false,
-          "image-name" : "mascot-on-pushpin.png",
-          "name" : "mascot-on-pushpin",
-          "opacity" : 1,
-          "position" : {
-            "scale" : 0.7,
-            "translation-in-points" : [
-              -13.659374999999955,
-              0.35000000000002274
-            ]
-          }
-        }
-      ],
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
-      },
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.5
-      }
     }
   ],
   "supported-platforms" : {
