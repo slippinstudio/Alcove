@@ -350,6 +350,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo 'draft=false' >> "$GITHUB_OUTPUT"
+          tag_info="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${TAG}" \
+            --jq ".[] | select(.ref == \"refs/tags/${TAG}\") | \"\(.object.type)|\(.object.sha)\"")"
+          tag_sha=''
+          if [[ -n "$tag_info" ]]; then
+            tag_type="${tag_info%%|*}"
+            tag_sha="${tag_info#*|}"
+            if [[ "$tag_type" == 'tag' ]]; then
+              tag_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${tag_sha}" --jq '.object.sha')"
+            fi
+            if [[ "$tag_sha" != "$TESTED_SHA" ]]; then
+              echo "Existing tag $TAG targets $tag_sha instead of tested commit $TESTED_SHA." >&2
+              exit 1
+            fi
+          fi
+
           if release_info="$(gh release view "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --json isDraft,targetCommitish \
@@ -360,23 +375,12 @@ jobs:
               echo "Published release $TAG was created while this run was queued." >&2
               exit 1
             fi
-            if [[ "$draft_target" != "$TESTED_SHA" ]]; then
+            if [[ -z "$tag_sha" && "$draft_target" != "$TESTED_SHA" ]]; then
               echo "Draft release $TAG targets $draft_target instead of tested commit $TESTED_SHA." >&2
               echo 'Delete or resolve the stale draft before retrying this version.' >&2
               exit 1
             fi
             echo 'draft=true' >> "$GITHUB_OUTPUT"
-          elif tag_info="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" \
-            --jq '"\(.object.type)|\(.object.sha)"' 2>/dev/null)"; then
-            tag_type="${tag_info%%|*}"
-            tag_sha="${tag_info#*|}"
-            if [[ "$tag_type" == 'tag' ]]; then
-              tag_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${tag_sha}" --jq '.object.sha')"
-            fi
-            if [[ "$tag_sha" != "$TESTED_SHA" ]]; then
-              echo "Existing tag $TAG targets $tag_sha instead of tested commit $TESTED_SHA." >&2
-              exit 1
-            fi
           fi
 
       - name: Create draft GitHub Release
