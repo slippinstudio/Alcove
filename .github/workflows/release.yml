@@ -350,22 +350,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo 'draft=false' >> "$GITHUB_OUTPUT"
-          if is_draft="$(gh release view "$TAG" \
+          if release_info="$(gh release view "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
-            --json isDraft \
-            --jq '.isDraft' 2>/dev/null)"; then
+            --json isDraft,targetCommitish \
+            --jq '"\(.isDraft)|\(.targetCommitish)"' 2>/dev/null)"; then
+            is_draft="${release_info%%|*}"
+            draft_target="${release_info#*|}"
             if [[ "$is_draft" != 'true' ]]; then
               echo "Published release $TAG was created while this run was queued." >&2
               exit 1
             fi
-            tag_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" --jq '.object.sha')"
-            if [[ "$tag_sha" != "$TESTED_SHA" ]]; then
-              echo "Draft release $TAG targets $tag_sha instead of tested commit $TESTED_SHA." >&2
+            if [[ "$draft_target" != "$TESTED_SHA" ]]; then
+              echo "Draft release $TAG targets $draft_target instead of tested commit $TESTED_SHA." >&2
               echo 'Delete or resolve the stale draft before retrying this version.' >&2
               exit 1
             fi
             echo 'draft=true' >> "$GITHUB_OUTPUT"
-          elif tag_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" --jq '.object.sha' 2>/dev/null)"; then
+          elif tag_info="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" \
+            --jq '"\(.object.type)|\(.object.sha)"' 2>/dev/null)"; then
+            tag_type="${tag_info%%|*}"
+            tag_sha="${tag_info#*|}"
+            if [[ "$tag_type" == 'tag' ]]; then
+              tag_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${tag_sha}" --jq '.object.sha')"
+            fi
             if [[ "$tag_sha" != "$TESTED_SHA" ]]; then
               echo "Existing tag $TAG targets $tag_sha instead of tested commit $TESTED_SHA." >&2
               exit 1
