@@ -3,18 +3,18 @@ import AppKit
 @MainActor
 protocol ApplicationRelaunching: AnyObject {
     func requestRelaunch()
-    func relaunchIfRequested()
+    func relaunchIfRequested() async
 }
 
 @MainActor
 final class DisabledApplicationRelauncher: ApplicationRelaunching {
     func requestRelaunch() {}
-    func relaunchIfRequested() {}
+    func relaunchIfRequested() async {}
 }
 
 @MainActor
 final class ApplicationRelaunchController: ApplicationRelaunching {
-    typealias LaunchHandler = @MainActor (URL, NSWorkspace.OpenConfiguration) -> Void
+    typealias LaunchHandler = @MainActor (URL, NSWorkspace.OpenConfiguration) async -> Void
 
     private let applicationURL: URL
     private let launchHandler: LaunchHandler
@@ -24,11 +24,12 @@ final class ApplicationRelaunchController: ApplicationRelaunching {
     init(
         applicationURL: URL = Bundle.main.bundleURL,
         launchHandler: @escaping LaunchHandler = { applicationURL, configuration in
-            NSWorkspace.shared.openApplication(
-                at: applicationURL,
-                configuration: configuration
-            ) { _, error in
-                guard let error else { return }
+            do {
+                _ = try await NSWorkspace.shared.openApplication(
+                    at: applicationURL,
+                    configuration: configuration
+                )
+            } catch {
                 FileHandle.standardError.write(
                     Data("Unable to relaunch Alcove: \(error)\n".utf8)
                 )
@@ -48,13 +49,13 @@ final class ApplicationRelaunchController: ApplicationRelaunching {
         terminateHandler()
     }
 
-    func relaunchIfRequested() {
+    func relaunchIfRequested() async {
         guard relaunchRequested else { return }
         relaunchRequested = false
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
         configuration.activates = true
-        launchHandler(applicationURL, configuration)
+        await launchHandler(applicationURL, configuration)
     }
 }
 
@@ -143,7 +144,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         startupTask?.cancel()
         portalCoordinator.stop()
         statusMenuController.stop()
-        applicationRelauncher.relaunchIfRequested()
     }
 
     func applicationDidResignActive(_ notification: Notification) {
@@ -157,6 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         terminationTask = Task { [weak self] in
             if let self {
                 await portalCoordinator.prepareForTermination()
+                await applicationRelauncher.relaunchIfRequested()
             }
             sender.reply(toApplicationShouldTerminate: true)
         }

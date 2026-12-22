@@ -79,7 +79,7 @@ final class AppDelegateTests: XCTestCase {
     }
 
     @MainActor
-    func testRelaunchControllerTerminatesThenLaunchesANewActivatedInstance() {
+    func testRelaunchControllerTerminatesThenLaunchesANewActivatedInstance() async {
         let appURL = URL(fileURLWithPath: "/Applications/Alcove.app", isDirectory: true)
         var launchedURL: URL?
         var launchesNewInstance = false
@@ -102,14 +102,14 @@ final class AppDelegateTests: XCTestCase {
         XCTAssertEqual(terminateCount, 1)
         XCTAssertNil(launchedURL)
 
-        controller.relaunchIfRequested()
+        await controller.relaunchIfRequested()
 
         XCTAssertEqual(launchedURL, appURL)
         XCTAssertEqual(launchCount, 1)
         XCTAssertTrue(launchesNewInstance)
         XCTAssertTrue(activates)
 
-        controller.relaunchIfRequested()
+        await controller.relaunchIfRequested()
         XCTAssertEqual(launchCount, 1)
         XCTAssertEqual(terminateCount, 1)
     }

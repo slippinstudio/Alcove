@@ -60,6 +60,7 @@ final class ApplicationSettingsViewController: NSViewController {
     private(set) var contentStack = NSStackView()
     private weak var transparencyControl: NSSlider?
     private weak var checkForUpdatesButton: NSButton?
+    private weak var launchAtLoginSwitch: NSSwitch?
 
     init(
         launchAtLoginController: any LaunchAtLoginControlling,
@@ -127,6 +128,11 @@ final class ApplicationSettingsViewController: NSViewController {
         showCategory(category)
     }
 
+    func refreshCurrentCategory() {
+        launchAtLoginSwitch?.state = launchAtLoginController.isEnabled ? .on : .off
+        checkForUpdatesButton?.isEnabled = canCheckForUpdates()
+    }
+
     private func showCategory(_ category: Category) {
         contentStack.arrangedSubviews.forEach { arrangedView in
             contentStack.removeArrangedSubview(arrangedView)
@@ -152,6 +158,7 @@ final class ApplicationSettingsViewController: NSViewController {
             "application-settings.launch-at-login"
         )
         launchAtLoginSwitch.state = launchAtLoginController.isEnabled ? .on : .off
+        self.launchAtLoginSwitch = launchAtLoginSwitch
         launchAtLoginSwitch.setAccessibilityLabel(NSLocalizedString(
             "application.settings.launch_at_login",
             comment: "Launch at login setting"

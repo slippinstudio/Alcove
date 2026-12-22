@@ -283,7 +283,14 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                 let primaryIndices = updatedPortals.indices.filter {
                     updatedPortals[$0].placement.homeDisplay == snapshot.primaryDisplay
                 }
-                if primaryIndices.count > 1 {
+                let preChangeUsable = snapshot.primaryDescriptor.visibleFrame.insetBy(
+                    dx: portalAppearance.spacing.points,
+                    dy: portalAppearance.spacing.points
+                )
+                let shouldApplySizePlan = primaryIndices.count > 1
+                    || (primaryIndices.count == 1
+                        && preChangeUsable.contains(portalStates[primaryIndices[0]].frame))
+                if shouldApplySizePlan {
                     for index in primaryIndices {
                         if let frame = sizePlan[updatedPortals[index].id],
                            frame != updatedPortals[index].frame {

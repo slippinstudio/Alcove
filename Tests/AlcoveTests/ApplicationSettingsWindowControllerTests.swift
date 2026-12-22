@@ -49,7 +49,7 @@ private final class ApplicationRelauncherSpy: ApplicationRelaunching {
         requestCount += 1
     }
 
-    func relaunchIfRequested() {
+    func relaunchIfRequested() async {
         relaunchCount += 1
     }
 }
@@ -429,6 +429,28 @@ final class ApplicationSettingsWindowControllerTests: XCTestCase {
         )
         updateButton.performClick(nil)
         XCTAssertEqual(updateRequestCount, 1)
+        controller.close()
+    }
+
+    @MainActor
+    func testPresentRefreshesLaunchAtLoginSwitchAfterExternalChange() throws {
+        let launchAtLogin = LaunchAtLoginControllerSpy()
+        let controller = ApplicationSettingsWindowController(
+            launchAtLoginController: launchAtLogin,
+            metadata: ApplicationMetadata(infoDictionary: [:]),
+            applicationIcon: NSImage(size: NSSize(width: 128, height: 128))
+        )
+        let toggle = try XCTUnwrap(
+            descendants(of: controller.settingsViewController.view)
+                .compactMap { $0 as? NSSwitch }
+                .first { $0.identifier?.rawValue == "application-settings.launch-at-login" }
+        )
+        XCTAssertEqual(toggle.state, .off)
+
+        launchAtLogin.isEnabled = true
+        controller.present()
+
+        XCTAssertEqual(toggle.state, .on)
         controller.close()
     }
 

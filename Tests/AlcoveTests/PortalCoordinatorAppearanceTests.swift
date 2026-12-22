@@ -874,4 +874,52 @@ extension PortalCoordinatorTests {
         XCTAssertEqual(saved[1].frame.minX - saved[0].frame.maxX, spacing, accuracy: 0.001)
     }
 
+    @MainActor
+    func testSingleRightEdgePortalIconSizeExpansionPreservesEdgeSpacingAndStaysOnRight() async throws {
+        let capacity = GridCapacity.minimum
+        let mediumContent = PortalViewController.contentSize(
+            for: capacity,
+            iconLayout: .fixed(.medium)
+        )
+        let mediumSize = NSWindow.frameRect(
+            forContentRect: NSRect(origin: .zero, size: mediumContent),
+            styleMask: [.resizable]
+        ).size
+        let spacing = PortalAppearancePreferences.defaults.spacing.points
+        let visibleFrame = coordinatorTestDisplay.visibleFrame
+        let rightFrame = NSRect(
+            x: visibleFrame.maxX - spacing - mediumSize.width,
+            y: visibleFrame.maxY - spacing - mediumSize.height,
+            width: mediumSize.width,
+            height: mediumSize.height
+        )
+        let portal = try Portal(
+            folderURL: URL(fileURLWithPath: "/tmp/right-edge"),
+            frame: rightFrame,
+            display: coordinatorTestDisplay,
+            iconLayout: .fixed(.medium),
+            gridCapacity: capacity
+        )
+        let snapshot = try DisplaySnapshot(
+            displays: [coordinatorTestDisplay],
+            primaryDisplay: coordinatorTestDisplay.identity
+        )
+        let store = PortalStoreSpy(portals: [portal])
+        let coordinator = PortalCoordinator(
+            store: store,
+            windowFactory: PortalWindowFactorySpy(),
+            displaySnapshotProvider: { .success(snapshot) }
+        )
+        try await coordinator.restorePortals()
+
+        var largeAppearance = PortalAppearancePreferences.defaults
+        largeAppearance.iconSize = .large
+        XCTAssertTrue(coordinator.updatePortalAppearance(largeAppearance))
+        await coordinator.setPinned(true, for: portal.id)
+
+        let snapshots = await store.savedSnapshots()
+        let saved = try XCTUnwrap(snapshots.last)
+        XCTAssertEqual(saved[0].frame.maxX, visibleFrame.maxX - spacing, accuracy: 0.001)
+    }
+
 }

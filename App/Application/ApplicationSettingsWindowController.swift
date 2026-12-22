@@ -69,6 +69,7 @@ final class ApplicationSettingsWindowController: NSWindowController {
 
     func present() {
         guard let window else { return }
+        settingsViewController.refreshCurrentCategory()
         if !window.isVisible {
             window.center()
         }
