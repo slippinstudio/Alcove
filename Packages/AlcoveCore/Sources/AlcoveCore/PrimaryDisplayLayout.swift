@@ -106,6 +106,16 @@ public enum PrimaryDisplayLayout {
                 proposed.origin = CGPoint(x: columnX, y: columnTop - frame.height)
             }
             guard fits(proposed, in: usableFrame, avoiding: placedFrames, gap: minimumGap) else {
+                if let openSlot = firstOpenSlot(
+                    for: frame.size,
+                    in: usableFrame,
+                    avoiding: placedFrames,
+                    gap: minimumGap
+                ) {
+                    result[index] = openSlot
+                    placedFrames.append(openSlot)
+                    continue
+                }
                 fallbackIndices.append(index)
                 continue
             }
@@ -181,6 +191,39 @@ public enum PrimaryDisplayLayout {
             }
         }
         return result
+    }
+
+    private static func firstOpenSlot(
+        for frameSize: CGSize,
+        in usableFrame: CGRect,
+        avoiding placedFrames: [CGRect],
+        gap: CGFloat
+    ) -> CGRect? {
+        let candidateXs = Array(Set(
+            [usableFrame.minX] + placedFrames.map { $0.maxX + gap }
+        ))
+        .filter { $0 >= usableFrame.minX && $0 + frameSize.width <= usableFrame.maxX }
+        .sorted()
+        let candidateTopYs = Array(Set(
+            [usableFrame.maxY] + placedFrames.map { $0.minY - gap }
+        ))
+        .filter { $0 <= usableFrame.maxY && $0 - frameSize.height >= usableFrame.minY }
+        .sorted(by: >)
+
+        for topY in candidateTopYs {
+            for x in candidateXs {
+                let candidate = CGRect(
+                    x: x,
+                    y: topY - frameSize.height,
+                    width: frameSize.width,
+                    height: frameSize.height
+                )
+                if fits(candidate, in: usableFrame, avoiding: placedFrames, gap: gap) {
+                    return candidate
+                }
+            }
+        }
+        return nil
     }
 
     private static func fits(

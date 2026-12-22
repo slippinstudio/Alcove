@@ -152,4 +152,22 @@ final class PrimaryDisplayLayoutTests: XCTestCase {
 
         XCTAssertEqual(repaired[1], CGRect(x: 10, y: 130, width: 100, height: 80))
     }
+
+    func testRepairOverflowUsesOpenLeftSpaceInsteadOfOverlappingRightFixedPanel() throws {
+        let visibleFrame = CGRect(x: 0, y: 0, width: 400, height: 220)
+        let rightFixed = CGRect(x: 290, y: 10, width: 100, height: 200)
+        let overflowing = CGRect(x: -500, y: 10, width: 100, height: 100)
+
+        let repaired = try PrimaryDisplayLayout.repairOverflow(
+            candidateFrames: [rightFixed, overflowing],
+            fixedIndices: [0],
+            visibleFrame: visibleFrame,
+            minimumGap: 10,
+            minimumExposedHeight: 40
+        )
+
+        XCTAssertEqual(repaired[0], rightFixed)
+        XCTAssertEqual(repaired[1], CGRect(x: 10, y: 110, width: 100, height: 100))
+        XCTAssertFalse(repaired[0].intersects(repaired[1]))
+    }
 }
