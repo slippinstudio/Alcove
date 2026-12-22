@@ -228,6 +228,12 @@ struct FileTransferPlan: Equatable, Sendable {
 
         for rawSource in sourceURLs {
             let source = rawSource.standardizedFileURL
+            guard fileManager.entryExists(atPath: source.path) else {
+                throw CocoaError(
+                    .fileReadNoSuchFile,
+                    userInfo: [NSFilePathErrorKey: source.path]
+                )
+            }
             guard source.deletingLastPathComponent() != destination else {
                 throw FileOperationError.sourceAlreadyInDestination(source)
             }

@@ -74,6 +74,13 @@ struct FolderLocationValidator {
             return try await validate(url)
         } catch let error as FolderAccessError {
             guard case .folderNotFound = error else { throw error }
+            var ancestor = url.standardizedFileURL.deletingLastPathComponent()
+            while ancestor.path != "/", !FileManager.default.fileExists(atPath: ancestor.path) {
+                let parent = ancestor.deletingLastPathComponent()
+                if parent.path == ancestor.path { break }
+                ancestor = parent
+            }
+            _ = try await validate(ancestor)
             return url.standardizedFileURL
         }
     }

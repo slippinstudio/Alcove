@@ -78,6 +78,37 @@ extension FileGridViewControllerTests {
         )
     }
 
+    func testBatchTransferFailsBeforeMovingWhenLaterSourceIsMissing() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        let destination = root.appendingPathComponent("destination", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let existing = source.appendingPathComponent("existing.txt")
+        let missing = source.appendingPathComponent("missing.txt")
+        try Data("keep-me".utf8).write(to: existing)
+
+        let service = CoordinatedFileTransferService()
+        do {
+            try await service.transfer(
+                sourceURLs: [existing, missing],
+                to: destination,
+                operation: .move
+            )
+            XCTFail("Expected transfer to fail when a source is missing")
+        } catch {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: existing.path))
+            XCTAssertFalse(
+                FileManager.default.fileExists(
+                    atPath: destination.appendingPathComponent("existing.txt").path
+                )
+            )
+        }
+    }
+
     func testTransferPlanUsesTheDestinationVolumesNameComparisonRules() {
         XCTAssertNotEqual(
             FileTransferPlan.destinationNameKey("Report.txt", caseSensitive: true),

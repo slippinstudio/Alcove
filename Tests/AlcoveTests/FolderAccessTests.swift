@@ -172,6 +172,18 @@ final class FolderAccessTests: XCTestCase {
         }
     }
 
+    func testValidateForRestorationAllowsMissingFolderUnderEligibleLocalAncestor() async throws {
+        try await withTemporaryDirectory { root in
+            let missingChild = root
+                .appendingPathComponent("missing-parent", isDirectory: true)
+                .appendingPathComponent("missing-child", isDirectory: true)
+
+            let validated = try await FolderLocationValidator().validateForRestoration(missingChild)
+
+            XCTAssertEqual(validated, missingChild.standardizedFileURL)
+        }
+    }
+
     func testRootErrorsKeepNSErrorMetadata() async throws {
         let missing = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent(UUID().uuidString)
