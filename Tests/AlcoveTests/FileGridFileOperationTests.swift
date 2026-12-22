@@ -695,6 +695,37 @@ extension FileGridViewControllerTests {
         XCTAssertEqual(completedCount, 0)
     }
 
+    @MainActor
+    func testEndingInlineRenameRestoresCollectionViewFirstResponder() throws {
+        let controller = FileGridViewController()
+        controller.loadView()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 360),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = controller.view
+        defer { window.close() }
+
+        let items = makeItems(count: 1)
+        controller.updateDropDestination(URL(fileURLWithPath: "/tmp/dir"))
+        controller.setItems(items)
+        controller.view.layoutSubtreeIfNeeded()
+        controller.handleClick(index: 0, modifiers: [])
+        controller.handleKeyCommand(.renameSelection)
+
+        let scrollView = try XCTUnwrap(controller.view as? NSScrollView)
+        let collectionView = try XCTUnwrap(scrollView.documentView as? FileCollectionView)
+        let cell = try XCTUnwrap(
+            collectionView.item(at: IndexPath(item: 0, section: 0)) as? FileItemCell
+        )
+        cell.cancelRenaming()
+
+        XCTAssertTrue(window.firstResponder === collectionView)
+    }
+
 }
 
 @MainActor

@@ -660,6 +660,10 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
             pendingItemsAfterRename = nil
             setItems(pending)
         }
+        if let window = collectionView.window,
+           window.firstResponder == nil || window.firstResponder === window {
+            window.makeFirstResponder(collectionView)
+        }
     }
 
     static func renameSelectionRange(for item: FileItem) -> NSRange {
