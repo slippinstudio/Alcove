@@ -59,7 +59,7 @@ struct FileCompressionPlan: Equatable, Sendable {
     ) -> URL {
         var candidate = directory.appendingPathComponent("\(baseName).zip")
         var counter = 2
-        while fileManager.fileExists(atPath: candidate.path) {
+        while fileManager.entryExists(atPath: candidate.path) {
             candidate = directory.appendingPathComponent("\(baseName) \(counter).zip")
             counter += 1
         }

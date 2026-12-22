@@ -146,6 +146,21 @@ final class FolderObserverTests: XCTestCase {
     }
 
     @MainActor
+    func testDeallocatingActiveFSEventsObserverWithoutStopDoesNotCrashOnSubsequentChanges() async throws {
+        try await withObservationDirectory { directory in
+            weak var weakObserver: FSEventsFolderObserver?
+            do {
+                let observer = FSEventsFolderObserver(eventHandler: { _ in })
+                weakObserver = observer
+                try observer.start(root: directory)
+            }
+            XCTAssertNil(weakObserver)
+            try Data("after-deinit".utf8).write(to: directory.appendingPathComponent("after.txt"))
+            try await Task.sleep(for: .milliseconds(400))
+        }
+    }
+
+    @MainActor
     func testRealFileCreationTriggersAFullRefreshRequest() async throws {
         try await withObservationDirectory { directory in
             let refresh = expectation(description: "FSEvents refresh")

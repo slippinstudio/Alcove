@@ -122,10 +122,10 @@ struct FileRenamePlan: Equatable, Sendable {
             return FileRenamePlan(sourceURL: source, destinationURL: destination)
         }
 
-        if fileManager.fileExists(atPath: destination.path) {
-            let destinationIdentifier = try destination.resourceValues(
+        if fileManager.entryExists(atPath: destination.path) {
+            let destinationIdentifier = (try? destination.resourceValues(
                 forKeys: [.fileResourceIdentifierKey]
-            ).fileResourceIdentifier
+            ))?.fileResourceIdentifier
             guard let supportsCaseSensitiveNames = sourceValues.volumeSupportsCaseSensitiveNames else {
                 throw FileOperationError.volumeUnavailable(source)
             }
@@ -240,7 +240,7 @@ struct FileTransferPlan: Equatable, Sendable {
             }
 
             let target = destination.appendingPathComponent(source.lastPathComponent)
-            guard !fileManager.fileExists(atPath: target.path) else {
+            guard !fileManager.entryExists(atPath: target.path) else {
                 throw FileOperationError.destinationAlreadyExists(target)
             }
 
@@ -267,6 +267,13 @@ struct FileTransferPlan: Equatable, Sendable {
         return caseSensitive
             ? normalizedName
             : normalizedName.folding(options: [.caseInsensitive], locale: nil)
+    }
+}
+
+extension FileManager {
+    /// Returns true if any directory entry exists at `path`, including broken symlinks.
+    func entryExists(atPath path: String) -> Bool {
+        fileExists(atPath: path) || (try? attributesOfItem(atPath: path)) != nil
     }
 }
 

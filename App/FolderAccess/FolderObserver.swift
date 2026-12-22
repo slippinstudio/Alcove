@@ -91,7 +91,7 @@ final class FSEventsFolderObserver: FolderEventStreaming {
     static let latency: CFTimeInterval = 0.3
 
     private let eventHandler: @MainActor ([FSEventStreamEventFlags]) -> Void
-    private var stream: FSEventStreamRef?
+    private var streamHandle: FSEventStreamHandle?
     private var callbackBox: FolderEventCallbackBox?
 
     init(eventHandler: @escaping @MainActor ([FSEventStreamEventFlags]) -> Void) {
@@ -99,7 +99,7 @@ final class FSEventsFolderObserver: FolderEventStreaming {
     }
 
     func start(root: URL) throws {
-        guard stream == nil else { throw FolderObservationError.alreadyRunning }
+        guard streamHandle == nil else { throw FolderObservationError.alreadyRunning }
 
         let callbackBox = FolderEventCallbackBox { [weak self] flags in
             _ = Task { @MainActor [weak self] in
@@ -109,8 +109,8 @@ final class FSEventsFolderObserver: FolderEventStreaming {
         var context = FSEventStreamContext(
             version: 0,
             info: Unmanaged.passUnretained(callbackBox).toOpaque(),
-            retain: nil,
-            release: nil,
+            retain: retainFolderEventCallbackBox,
+            release: releaseFolderEventCallbackBox,
             copyDescription: nil
         )
         let paths = [root.path as CFString] as CFArray
@@ -138,6 +138,20 @@ final class FSEventsFolderObserver: FolderEventStreaming {
         }
 
         self.callbackBox = callbackBox
+        self.streamHandle = FSEventStreamHandle(stream: stream)
+    }
+
+    func stop() {
+        streamHandle?.stop()
+        streamHandle = nil
+        callbackBox = nil
+    }
+}
+
+private final class FSEventStreamHandle {
+    private var stream: FSEventStreamRef?
+
+    init(stream: FSEventStreamRef) {
         self.stream = stream
     }
 
@@ -147,8 +161,22 @@ final class FSEventsFolderObserver: FolderEventStreaming {
         FSEventStreamInvalidate(stream)
         FSEventStreamRelease(stream)
         self.stream = nil
-        callbackBox = nil
     }
+
+    deinit {
+        stop()
+    }
+}
+
+private func retainFolderEventCallbackBox(_ pointer: UnsafeRawPointer?) -> UnsafeRawPointer? {
+    guard let pointer else { return nil }
+    _ = Unmanaged<FolderEventCallbackBox>.fromOpaque(pointer).retain()
+    return pointer
+}
+
+private func releaseFolderEventCallbackBox(_ pointer: UnsafeRawPointer?) {
+    guard let pointer else { return }
+    Unmanaged<FolderEventCallbackBox>.fromOpaque(pointer).release()
 }
 
 private func folderEventsCallback(

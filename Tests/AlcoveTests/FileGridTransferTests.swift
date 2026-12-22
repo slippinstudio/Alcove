@@ -33,6 +33,51 @@ extension FileGridViewControllerTests {
         }
     }
 
+    func testBrokenSymlinkAtDestinationIsTreatedAsConflictInTransferRenameAndCompression() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        let destination = root.appendingPathComponent("destination", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let missingTarget = root.appendingPathComponent("does-not-exist")
+        let firstSource = source.appendingPathComponent("a.txt")
+        let secondSource = source.appendingPathComponent("b.txt")
+        try Data("a".utf8).write(to: firstSource)
+        try Data("b".utf8).write(to: secondSource)
+        let brokenDestFile = destination.appendingPathComponent("b.txt")
+        try FileManager.default.createSymbolicLink(at: brokenDestFile, withDestinationURL: missingTarget)
+
+        XCTAssertThrowsError(try FileTransferPlan.make(
+            sourceURLs: [firstSource, secondSource],
+            destinationDirectoryURL: destination
+        )) { error in
+            XCTAssertEqual(error as? FileOperationError, .destinationAlreadyExists(brokenDestFile))
+        }
+
+        let brokenRenameTarget = source.appendingPathComponent("taken.txt")
+        try FileManager.default.createSymbolicLink(at: brokenRenameTarget, withDestinationURL: missingTarget)
+        XCTAssertThrowsError(try FileRenamePlan.make(
+            sourceURL: firstSource,
+            newName: "taken.txt"
+        )) { error in
+            XCTAssertEqual(error as? FileOperationError, .destinationAlreadyExists(brokenRenameTarget))
+        }
+
+        let brokenZip = source.appendingPathComponent("a.txt.zip")
+        try FileManager.default.createSymbolicLink(at: brokenZip, withDestinationURL: missingTarget)
+        let compressionPlan = try FileCompressionPlan.make(
+            sourceURLs: [firstSource],
+            archiveBaseName: "Archive"
+        )
+        XCTAssertEqual(
+            compressionPlan.destinationURL.standardizedFileURL,
+            source.appendingPathComponent("a.txt 2.zip").standardizedFileURL
+        )
+    }
+
     func testTransferPlanUsesTheDestinationVolumesNameComparisonRules() {
         XCTAssertNotEqual(
             FileTransferPlan.destinationNameKey("Report.txt", caseSensitive: true),
