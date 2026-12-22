@@ -279,6 +279,37 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                     currentSnapshot: snapshot
                 )
             }
+            if iconSizeChanged, let sizePlan {
+                let gap = appearance.spacing.points
+                let primaryIndices = updatedPortals.indices.filter {
+                    updatedPortals[$0].placement.homeDisplay == snapshot.primaryDisplay
+                }
+                var hasPrimaryConflict = false
+                for leftPosition in primaryIndices.indices where !hasPrimaryConflict {
+                    let first = updatedPortals[primaryIndices[leftPosition]].frame
+                    for rightPosition in (leftPosition + 1)..<primaryIndices.count {
+                        let second = updatedPortals[primaryIndices[rightPosition]].frame
+                        if first.maxX + gap > second.minX
+                            && second.maxX + gap > first.minX
+                            && first.maxY + gap > second.minY
+                            && second.maxY + gap > first.minY {
+                            hasPrimaryConflict = true
+                            break
+                        }
+                    }
+                }
+                if hasPrimaryConflict {
+                    for index in primaryIndices {
+                        if let frame = sizePlan[updatedPortals[index].id],
+                           frame != updatedPortals[index].frame {
+                            try updatedPortals[index].recordUserPlacement(
+                                frame: frame,
+                                display: snapshot.primaryDescriptor
+                            )
+                        }
+                    }
+                }
+            }
         } catch {
             return false
         }

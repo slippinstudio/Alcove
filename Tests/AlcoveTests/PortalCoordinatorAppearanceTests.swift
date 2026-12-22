@@ -745,4 +745,67 @@ extension PortalCoordinatorTests {
         XCTAssertGreaterThanOrEqual(exportFrames[0].minY - exportFrames[1].maxY, spacing - 0.001)
     }
 
+    @MainActor
+    func testIconSizeIncreaseWithAdjacentPortalsPersistsNonOverlappingFramesOnLaterMutation() async throws {
+        let capacity = GridCapacity.minimum
+        let mediumContent = PortalViewController.contentSize(
+            for: capacity,
+            iconLayout: .fixed(.medium)
+        )
+        let mediumSize = NSWindow.frameRect(
+            forContentRect: NSRect(origin: .zero, size: mediumContent),
+            styleMask: [.resizable]
+        ).size
+        let spacing = PortalAppearancePreferences.defaults.spacing.points
+        let visibleFrame = coordinatorTestDisplay.visibleFrame
+        let upperFrame = NSRect(
+            x: visibleFrame.minX + spacing,
+            y: visibleFrame.maxY - spacing - mediumSize.height,
+            width: mediumSize.width,
+            height: mediumSize.height
+        )
+        let lowerFrame = NSRect(
+            x: upperFrame.minX,
+            y: upperFrame.minY - spacing - mediumSize.height,
+            width: mediumSize.width,
+            height: mediumSize.height
+        )
+        let upper = try Portal(
+            folderURL: URL(fileURLWithPath: "/tmp/upper"),
+            frame: upperFrame,
+            display: coordinatorTestDisplay,
+            iconLayout: .fixed(.medium),
+            gridCapacity: capacity
+        )
+        let lower = try Portal(
+            folderURL: URL(fileURLWithPath: "/tmp/lower"),
+            frame: lowerFrame,
+            display: coordinatorTestDisplay,
+            iconLayout: .fixed(.medium),
+            gridCapacity: capacity
+        )
+        let snapshot = try DisplaySnapshot(
+            displays: [coordinatorTestDisplay],
+            primaryDisplay: coordinatorTestDisplay.identity
+        )
+        let store = PortalStoreSpy(portals: [upper, lower])
+        let coordinator = PortalCoordinator(
+            store: store,
+            windowFactory: PortalWindowFactorySpy(),
+            displaySnapshotProvider: { .success(snapshot) }
+        )
+        try await coordinator.restorePortals()
+
+        var largeAppearance = PortalAppearancePreferences.defaults
+        largeAppearance.iconSize = .large
+        XCTAssertTrue(coordinator.updatePortalAppearance(largeAppearance))
+
+        await coordinator.setPinned(true, for: upper.id)
+
+        let snapshots = await store.savedSnapshots()
+        let saved = try XCTUnwrap(snapshots.last)
+        XCTAssertFalse(saved[0].frame.intersects(saved[1].frame))
+        XCTAssertGreaterThanOrEqual(saved[0].frame.minY - saved[1].frame.maxY, spacing - 0.001)
+    }
+
 }

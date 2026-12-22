@@ -42,6 +42,7 @@ final class ApplicationLayoutBackupController: ApplicationLayoutBackupControllin
     private let snapshotProvider: SnapshotProvider
     private let replaceHandler: ReplaceHandler
     private let importCompletion: ImportCompletion
+    private var activeTask: Task<Void, Never>?
 
     init(
         fileAccess: any ApplicationLayoutBackupFileAccessing = FoundationApplicationLayoutBackupFileAccess(),
@@ -58,6 +59,7 @@ final class ApplicationLayoutBackupController: ApplicationLayoutBackupControllin
     }
 
     func beginExport(from window: NSWindow) {
+        guard activeTask == nil else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.allowsOtherFileTypes = false
@@ -68,7 +70,8 @@ final class ApplicationLayoutBackupController: ApplicationLayoutBackupControllin
             comment: "Export layout button"
         )
 
-        Task { @MainActor [weak self, weak window] in
+        activeTask = Task { @MainActor [weak self, weak window] in
+            defer { self?.activeTask = nil }
             guard let self, let window else { return }
             let response = await panel.beginSheetModal(for: window)
             guard response == .OK, let url = panel.url else { return }
@@ -92,6 +95,7 @@ final class ApplicationLayoutBackupController: ApplicationLayoutBackupControllin
     }
 
     func beginImport(from window: NSWindow) {
+        guard activeTask == nil else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
@@ -102,7 +106,8 @@ final class ApplicationLayoutBackupController: ApplicationLayoutBackupControllin
             comment: "Import layout button"
         )
 
-        Task { @MainActor [weak self, weak window] in
+        activeTask = Task { @MainActor [weak self, weak window] in
+            defer { self?.activeTask = nil }
             guard let self, let window else { return }
             let response = await panel.beginSheetModal(for: window)
             guard response == .OK, let url = panel.url else { return }
@@ -136,6 +141,7 @@ final class ApplicationLayoutBackupController: ApplicationLayoutBackupControllin
     }
 
     private func confirmReplacement(of portalCount: Int, on window: NSWindow) async -> Bool {
+        guard window.isVisible else { return false }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = NSLocalizedString(
@@ -163,6 +169,10 @@ final class ApplicationLayoutBackupController: ApplicationLayoutBackupControllin
         alert.messageText = NSLocalizedString(titleKey, comment: "Layout backup error title")
         alert.informativeText = error.localizedDescription
         alert.addButton(withTitle: NSLocalizedString("OK", comment: "OK button"))
-        alert.beginSheetModal(for: window)
+        if window.isVisible {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
     }
 }
