@@ -223,6 +223,27 @@ final class PortalCreationCoordinatorTests: XCTestCase {
         XCTAssertEqual(skeleton.cornerRadius, 15)
         XCTAssertEqual(PortalCreationSkeletonGeometry.validatedCornerRadius(-1), 0)
     }
+
+    @MainActor
+    func testAppResignActiveCancelsPresentedCreationOverlay() async throws {
+        guard !NSScreen.screens.isEmpty else {
+            throw XCTSkip("No display available for overlay window creation")
+        }
+        let grid = try CreationGrid(metrics: GridMetrics(iconSize: .medium))
+        let selector = PortalFrameSelector(gridState: PortalCreationGridState(grid: grid))
+
+        let selectionTask = Task { @MainActor in
+            await selector.selectFrame()
+        }
+        await Task.yield()
+        NotificationCenter.default.post(
+            name: NSApplication.didResignActiveNotification,
+            object: NSApplication.shared
+        )
+
+        let result = await selectionTask.value
+        XCTAssertNil(result)
+    }
 }
 
 private struct PortalRequest: Equatable {

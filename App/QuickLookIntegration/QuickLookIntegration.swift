@@ -67,7 +67,7 @@ final class QuickLookIntegration: NSResponder,
     private let unavailableItem = UnavailablePreviewItem()
     private weak var installedWindow: NSWindow?
     private var originalWindowResponder: NSResponder?
-    private var windowCloseObserver: NSObjectProtocol?
+    private var windowCloseObserver: WindowCloseObservation?
     private var controlledPanel: (any QuickLookPanelManaging)?
 
     init(panelProvider: @escaping () -> (any QuickLookPanelManaging)? = {
@@ -94,7 +94,7 @@ final class QuickLookIntegration: NSResponder,
         nextResponder = originalWindowResponder ?? NSApp
         window.nextResponder = self
         installedWindow = window
-        windowCloseObserver = NotificationCenter.default.addObserver(
+        let token = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification,
             object: window,
             queue: .main
@@ -103,6 +103,7 @@ final class QuickLookIntegration: NSResponder,
                 self?.detach()
             }
         }
+        windowCloseObserver = WindowCloseObservation(center: .default, token: token)
     }
 
     func installIfNeeded(in window: NSWindow) {
@@ -113,17 +114,18 @@ final class QuickLookIntegration: NSResponder,
     /// Removes the responder-chain link and any Objective-C assign references.
     func detach() {
         previewItems = []
+        let detachedPanel = controlledPanel
         relinquishControl()
+        if let detachedPanel {
+            clearReferencesOwnedBySelf(in: detachedPanel)
+        }
         if let installedWindow, installedWindow.nextResponder === self {
             installedWindow.nextResponder = originalWindowResponder
         }
         installedWindow = nil
         originalWindowResponder = nil
         nextResponder = nil
-        if let windowCloseObserver {
-            NotificationCenter.default.removeObserver(windowCloseObserver)
-            self.windowCloseObserver = nil
-        }
+        windowCloseObserver = nil
     }
 
     /// Replaces the data-source snapshot in the exact order supplied by the grid.
@@ -294,4 +296,18 @@ private final class URLPreviewItem: NSObject, QLPreviewItem {
 
 private final class UnavailablePreviewItem: NSObject, QLPreviewItem {
     var previewItemURL: URL? { nil }
+}
+
+private final class WindowCloseObservation {
+    private let center: NotificationCenter
+    private let token: any NSObjectProtocol
+
+    init(center: NotificationCenter, token: any NSObjectProtocol) {
+        self.center = center
+        self.token = token
+    }
+
+    deinit {
+        center.removeObserver(token)
+    }
 }

@@ -92,6 +92,7 @@ final class PortalFrameSelector: PortalFrameSelecting {
 @MainActor
 private final class PortalCreationOverlayController: NSWindowController {
     private var completion: ((PortalFrameSelection?) -> Void)?
+    private var resignActiveObserver: OverlayActivationObservation?
 
     init(
         screen: NSScreen,
@@ -138,6 +139,16 @@ private final class PortalCreationOverlayController: NSWindowController {
 
     func present() {
         NSApplication.shared.activate()
+        let token = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: NSApplication.shared,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.cancel()
+            }
+        }
+        resignActiveObserver = OverlayActivationObservation(center: .default, token: token)
         window?.makeKeyAndOrderFront(nil)
         window?.makeFirstResponder(window?.contentView)
     }
@@ -157,8 +168,23 @@ private final class PortalCreationOverlayController: NSWindowController {
     private func finish(_ selection: PortalFrameSelection?) {
         guard let completion else { return }
         self.completion = nil
+        resignActiveObserver = nil
         close()
         completion(selection)
+    }
+}
+
+private final class OverlayActivationObservation {
+    private let center: NotificationCenter
+    private let token: any NSObjectProtocol
+
+    init(center: NotificationCenter, token: any NSObjectProtocol) {
+        self.center = center
+        self.token = token
+    }
+
+    deinit {
+        center.removeObserver(token)
     }
 }
 

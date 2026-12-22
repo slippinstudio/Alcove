@@ -213,6 +213,22 @@ final class QuickLookIntegrationTests: XCTestCase {
         XCTAssertTrue(panel.dataSource === alternate)
         XCTAssertTrue(panel.delegate === alternate)
     }
+
+    @MainActor
+    func testDetachClearsOwnedDataSourceAndDelegateEvenAfterControllerChanges() {
+        let panel = QuickLookPanelSpy()
+        let integration = makeIntegration(panel: panel)
+        let other = QuickLookPanelParticipant()
+        integration.handleSpace(for: [URL(fileURLWithPath: "/tmp/item.txt")])
+        panel.currentController = other
+
+        integration.detach()
+
+        XCTAssertEqual(panel.dismissalCount, 0)
+        XCTAssertNil(panel.dataSource)
+        XCTAssertNil(panel.delegate)
+        XCTAssertTrue(panel.currentController === other)
+    }
 }
 
 @MainActor
