@@ -98,7 +98,8 @@ public enum PrimaryDisplayLayout {
                 width: frame.width,
                 height: frame.height
             )
-            if !fits(proposed, in: usableFrame, avoiding: placedFrames, gap: minimumGap) {
+            if !fits(proposed, in: usableFrame, avoiding: placedFrames, gap: minimumGap),
+               columnWidth > 0 {
                 columnX += columnWidth + minimumGap
                 columnTop = usableFrame.maxY
                 columnWidth = 0
@@ -166,11 +167,15 @@ public enum PrimaryDisplayLayout {
         guard minimumGap.isFinite, minimumGap >= 0 else {
             throw PrimaryDisplayLayoutError.invalidMinimumGap(minimumGap)
         }
+        let usableFrame = visibleFrame.insetBy(dx: minimumGap, dy: minimumGap)
+        guard usableFrame.width > 0, usableFrame.height > 0 else {
+            return []
+        }
         var result = Set<Int>()
         var fixedFrames: [CGRect] = []
         for (index, frame) in frames.enumerated() {
             try validateFinite(frame, index: index)
-            if fits(frame, in: visibleFrame, avoiding: fixedFrames, gap: minimumGap) {
+            if fits(frame, in: usableFrame, avoiding: fixedFrames, gap: minimumGap) {
                 result.insert(index)
                 fixedFrames.append(frame)
             }

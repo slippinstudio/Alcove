@@ -119,4 +119,37 @@ final class PrimaryDisplayLayoutTests: XCTestCase {
             XCTAssertEqual(error as? PrimaryDisplayLayoutError, .invalidFixedIndex(1))
         }
     }
+
+    func testContainedIndicesRejectsFramesViolatingMinimumEdgeGap() throws {
+        let visibleFrame = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let frames = [
+            CGRect(x: 0, y: 100, width: 100, height: 100),
+            CGRect(x: 120, y: 100, width: 100, height: 100),
+            CGRect(x: 295, y: 100, width: 100, height: 100),
+        ]
+
+        let fixed = try PrimaryDisplayLayout.containedIndices(
+            in: frames,
+            visibleFrame: visibleFrame,
+            minimumGap: 10
+        )
+
+        XCTAssertEqual(fixed, [1])
+    }
+
+    func testRepairOverflowDoesNotShiftEmptyColumnWhenWideFrameFails() throws {
+        let visibleFrame = CGRect(x: 0, y: 0, width: 120, height: 220)
+        let wide = CGRect(x: -500, y: 0, width: 110, height: 80)
+        let narrow = CGRect(x: -500, y: -100, width: 100, height: 80)
+
+        let repaired = try PrimaryDisplayLayout.repairOverflow(
+            candidateFrames: [wide, narrow],
+            fixedIndices: [],
+            visibleFrame: visibleFrame,
+            minimumGap: 10,
+            minimumExposedHeight: 40
+        )
+
+        XCTAssertEqual(repaired[1], CGRect(x: 10, y: 130, width: 100, height: 80))
+    }
 }
