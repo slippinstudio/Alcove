@@ -808,4 +808,70 @@ extension PortalCoordinatorTests {
         XCTAssertGreaterThanOrEqual(saved[0].frame.minY - saved[1].frame.maxY, spacing - 0.001)
     }
 
+    @MainActor
+    func testIconSizeExpandThenContractPreservesAttachedFramesOnLaterMutation() async throws {
+        let capacity = GridCapacity.minimum
+        let mediumContent = PortalViewController.contentSize(
+            for: capacity,
+            iconLayout: .fixed(.medium)
+        )
+        let mediumSize = NSWindow.frameRect(
+            forContentRect: NSRect(origin: .zero, size: mediumContent),
+            styleMask: [.resizable]
+        ).size
+        let spacing = PortalAppearancePreferences.defaults.spacing.points
+        let visibleFrame = coordinatorTestDisplay.visibleFrame
+        let leftFrame = NSRect(
+            x: visibleFrame.minX + spacing,
+            y: visibleFrame.maxY - spacing - mediumSize.height,
+            width: mediumSize.width,
+            height: mediumSize.height
+        )
+        let rightFrame = NSRect(
+            x: leftFrame.maxX + spacing,
+            y: leftFrame.minY,
+            width: mediumSize.width,
+            height: mediumSize.height
+        )
+        let left = try Portal(
+            folderURL: URL(fileURLWithPath: "/tmp/left"),
+            frame: leftFrame,
+            display: coordinatorTestDisplay,
+            iconLayout: .fixed(.medium),
+            gridCapacity: capacity
+        )
+        let right = try Portal(
+            folderURL: URL(fileURLWithPath: "/tmp/right"),
+            frame: rightFrame,
+            display: coordinatorTestDisplay,
+            iconLayout: .fixed(.medium),
+            gridCapacity: capacity
+        )
+        let snapshot = try DisplaySnapshot(
+            displays: [coordinatorTestDisplay],
+            primaryDisplay: coordinatorTestDisplay.identity
+        )
+        let store = PortalStoreSpy(portals: [left, right])
+        let coordinator = PortalCoordinator(
+            store: store,
+            windowFactory: PortalWindowFactorySpy(),
+            displaySnapshotProvider: { .success(snapshot) }
+        )
+        try await coordinator.restorePortals()
+
+        var largeAppearance = PortalAppearancePreferences.defaults
+        largeAppearance.iconSize = .large
+        XCTAssertTrue(coordinator.updatePortalAppearance(largeAppearance))
+
+        var mediumAppearance = PortalAppearancePreferences.defaults
+        mediumAppearance.iconSize = .medium
+        XCTAssertTrue(coordinator.updatePortalAppearance(mediumAppearance))
+
+        await coordinator.setPinned(true, for: left.id)
+
+        let snapshots = await store.savedSnapshots()
+        let saved = try XCTUnwrap(snapshots.last)
+        XCTAssertEqual(saved[1].frame.minX - saved[0].frame.maxX, spacing, accuracy: 0.001)
+    }
+
 }

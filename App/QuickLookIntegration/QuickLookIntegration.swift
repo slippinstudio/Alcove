@@ -66,7 +66,7 @@ final class QuickLookIntegration: NSResponder,
     private var previewItems: [URLPreviewItem] = []
     private let unavailableItem = UnavailablePreviewItem()
     private weak var installedWindow: NSWindow?
-    private var originalWindowResponder: NSResponder?
+    private weak var originalWindowResponder: NSResponder?
     private var windowCloseObserver: WindowCloseObservation?
     private var controlledPanel: (any QuickLookPanelManaging)?
 

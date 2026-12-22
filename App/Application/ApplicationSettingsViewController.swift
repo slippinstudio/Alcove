@@ -717,7 +717,7 @@ final class ApplicationSettingsViewController: NSViewController {
     }
 
     private func presentPositionRepairResult(count: Int, from window: NSWindow?) {
-        guard let window else { return }
+        guard let window, window.isVisible else { return }
         let alert = NSAlert()
         alert.messageText = count == 0
             ? NSLocalizedString(
@@ -733,13 +733,16 @@ final class ApplicationSettingsViewController: NSViewController {
     }
 
     private func presentPositionRepairError(_ error: Error, from window: NSWindow?) {
-        guard let window else { return }
         let alert = NSAlert(error: error)
         alert.messageText = NSLocalizedString(
             "application.settings.position_repair.error",
             comment: "Panel position repair error title"
         )
-        alert.beginSheetModal(for: window)
+        if let window, window.isVisible {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
     }
 
     @objc private func changeIconSize(_ sender: NSSlider) {
