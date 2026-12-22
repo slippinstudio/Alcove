@@ -171,6 +171,7 @@ class PortalFlatCapsuleButton: NSButton {
     private var fixedWidth: CGFloat?
     private var pointerInside = false
     private var pointerTrackingArea: NSTrackingArea?
+    private var notificationObservation: CapsuleNotificationObservation?
     private var usesSegmentedStyle = false
     private(set) var usesSelectedAppearance = false
 
@@ -199,32 +200,41 @@ class PortalFlatCapsuleButton: NSButton {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        NotificationCenter.default.removeObserver(self)
+        notificationObservation = nil
         if let window {
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(activationStateDidChange),
-                name: NSWindow.didBecomeKeyNotification,
-                object: window
-            )
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(activationStateDidChange),
-                name: NSWindow.didResignKeyNotification,
-                object: window
-            )
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(activationStateDidChange),
-                name: NSApplication.didBecomeActiveNotification,
-                object: NSApplication.shared
-            )
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(activationStateDidChange),
-                name: NSApplication.didResignActiveNotification,
-                object: NSApplication.shared
-            )
+            let center = NotificationCenter.default
+            let handler: @Sendable (Notification) -> Void = { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.activationStateDidChange()
+                }
+            }
+            let tokens: [any NSObjectProtocol] = [
+                center.addObserver(
+                    forName: NSWindow.didBecomeKeyNotification,
+                    object: window,
+                    queue: .main,
+                    using: handler
+                ),
+                center.addObserver(
+                    forName: NSWindow.didResignKeyNotification,
+                    object: window,
+                    queue: .main,
+                    using: handler
+                ),
+                center.addObserver(
+                    forName: NSApplication.didBecomeActiveNotification,
+                    object: NSApplication.shared,
+                    queue: .main,
+                    using: handler
+                ),
+                center.addObserver(
+                    forName: NSApplication.didResignActiveNotification,
+                    object: NSApplication.shared,
+                    queue: .main,
+                    using: handler
+                ),
+            ]
+            notificationObservation = CapsuleNotificationObservation(center: center, tokens: tokens)
         }
         updateCapsuleAppearance()
     }
@@ -375,8 +385,21 @@ class PortalFlatCapsuleButton: NSButton {
         }
     }
 
+}
+
+private final class CapsuleNotificationObservation {
+    private let center: NotificationCenter
+    private let tokens: [any NSObjectProtocol]
+
+    init(center: NotificationCenter, tokens: [any NSObjectProtocol]) {
+        self.center = center
+        self.tokens = tokens
+    }
+
     deinit {
-        NotificationCenter.default.removeObserver(self)
+        for token in tokens {
+            center.removeObserver(token)
+        }
     }
 }
 

@@ -313,6 +313,36 @@ final class PortalViewControllerTests: XCTestCase {
         }
         XCTFail("Timed out waiting for \(expected); got \(controller.presentationState)")
     }
+
+    @MainActor
+    func testOutlineSurfaceHidesBottomReadabilityBackingOnEmptyPortal() throws {
+        var portal = try Portal(
+            frame: CGRect(x: 0, y: 0, width: 344, height: 180),
+            display: testDisplay
+        )
+        let controller = PortalViewController(
+            portal: portal,
+            loadingCoordinator: FolderLoadingCoordinator()
+        )
+        controller.loadView()
+
+        var outline = PortalAppearancePreferences.defaults
+        outline.surfaceStyle = .outline
+        controller.updateAppearance(outline)
+
+        let backings = descendants(of: controller.view).filter {
+            String(describing: type(of: $0)) == "PortalReadabilityBackingView"
+        }
+        XCTAssertEqual(backings.count, 2)
+        XCTAssertFalse(backings[0].isHidden)
+        XCTAssertTrue(backings[1].isHidden)
+
+        _ = try portal.appendTab(folderURL: URL(fileURLWithPath: "/tmp/outline-folder"))
+        controller.updatePortal(portal)
+
+        XCTAssertFalse(backings[0].isHidden)
+        XCTAssertFalse(backings[1].isHidden)
+    }
 }
 
 @MainActor

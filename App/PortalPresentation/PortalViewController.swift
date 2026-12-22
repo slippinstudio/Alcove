@@ -157,6 +157,7 @@ final class PortalViewController: NSViewController {
     private let pathBarView = FolderPathBarView()
     private let topReadabilityBacking = PortalReadabilityBackingView()
     private let bottomReadabilityBacking = PortalReadabilityBackingView()
+    private var usesReadabilityBacking = false
     private(set) var topSeparator = NSBox()
     private(set) var bottomSeparator = NSBox()
     private let stateLabel = PortalStateLabel()
@@ -488,9 +489,8 @@ final class PortalViewController: NSViewController {
         portalMaterialView.updateCornerRadius(appearance.cornerRadius.points)
         // Local text backings and content share the surface's rounded silhouette.
         portalContentView.layer?.cornerRadius = appearance.cornerRadius.points
-        let usesReadabilityBacking = appearance.surfaceStyle == .outline
-        topReadabilityBacking.isHidden = !usesReadabilityBacking
-        bottomReadabilityBacking.isHidden = !usesReadabilityBacking
+        usesReadabilityBacking = appearance.surfaceStyle == .outline
+        updateReadabilityBackingVisibility()
         stateLabel.drawsBackground = usesReadabilityBacking
         stateLabel.backgroundColor = .windowBackgroundColor
         gridViewController.updateNameBackdropEnabled(usesReadabilityBacking)
@@ -877,6 +877,12 @@ final class PortalViewController: NSViewController {
             navigationStates[$0]?.backStack.isEmpty == false
         } ?? false
         tabBarView.updateNavigation(canGoBack: canGoBack)
+        updateReadabilityBackingVisibility()
+    }
+
+    private func updateReadabilityBackingVisibility() {
+        topReadabilityBacking.isHidden = !usesReadabilityBacking
+        bottomReadabilityBacking.isHidden = !(usesReadabilityBacking && currentFolderURL != nil)
     }
 
     private func reloadIfPresentingDirectory() {
