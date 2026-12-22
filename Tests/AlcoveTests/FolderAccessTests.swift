@@ -184,6 +184,29 @@ final class FolderAccessTests: XCTestCase {
         }
     }
 
+    func testValidateForRestorationRejectsUnmountedVolumesAndNetworkPaths() async {
+        let validator = FolderLocationValidator()
+        let unmountedVolume = URL(
+            fileURLWithPath: "/Volumes/AlcoveUnmountedTestDrive-\(UUID().uuidString)/Projects"
+        )
+        let networkShare = URL(
+            fileURLWithPath: "/Network/AlcoveMissingShare-\(UUID().uuidString)/Projects"
+        )
+
+        for candidate in [unmountedVolume, networkShare] {
+            do {
+                _ = try await validator.validateForRestoration(candidate)
+                XCTFail("Expected unsupportedLocation for \(candidate.path)")
+            } catch let error as FolderAccessError {
+                guard case .unsupportedLocation = error else {
+                    return XCTFail("Expected unsupportedLocation, got \(error)")
+                }
+            } catch {
+                XCTFail("Expected FolderAccessError.unsupportedLocation, got \(error)")
+            }
+        }
+    }
+
     func testRootErrorsKeepNSErrorMetadata() async throws {
         let missing = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent(UUID().uuidString)

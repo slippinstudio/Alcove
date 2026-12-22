@@ -70,18 +70,57 @@ struct FolderLocationValidator {
     }
 
     func validateForRestoration(_ url: URL) async throws -> URL {
+        try await withCheckedThrowingContinuation {
+            (continuation: CheckedContinuation<URL, Error>) in
+            Self.queue.async {
+                do {
+                    continuation.resume(
+                        returning: try Self.validateForRestorationSynchronously(url)
+                    )
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private static func validateForRestorationSynchronously(_ url: URL) throws -> URL {
         do {
-            return try await validate(url)
+            return try validateSynchronously(url, within: nil)
         } catch let error as FolderAccessError {
             guard case .folderNotFound = error else { throw error }
-            var ancestor = url.standardizedFileURL.deletingLastPathComponent()
+            let standardized = url.standardizedFileURL
+            let components = standardized.pathComponents
+            if components.count >= 2, components[0] == "/", components[1] == "Network" {
+                throw FolderAccessError.unsupportedLocation(
+                    url: standardized,
+                    reason: .notInternal
+                )
+            }
+            if components.count >= 3, components[0] == "/", components[1] == "Volumes" {
+                let mountPoint = "/Volumes/\(components[2])"
+                guard FileManager.default.fileExists(atPath: mountPoint) else {
+                    throw FolderAccessError.unsupportedLocation(
+                        url: standardized,
+                        reason: .notInternal
+                    )
+                }
+            }
+            var ancestor = standardized.deletingLastPathComponent()
             while ancestor.path != "/", !FileManager.default.fileExists(atPath: ancestor.path) {
                 let parent = ancestor.deletingLastPathComponent()
                 if parent.path == ancestor.path { break }
                 ancestor = parent
             }
-            _ = try await validate(ancestor)
-            return url.standardizedFileURL
+            guard ancestor.path != "/Volumes",
+                  ancestor.path != "/Network" else {
+                throw FolderAccessError.unsupportedLocation(
+                    url: standardized,
+                    reason: .notInternal
+                )
+            }
+            _ = try validateSynchronously(ancestor, within: nil)
+            return standardized
         }
     }
 
