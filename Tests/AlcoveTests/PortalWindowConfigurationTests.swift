@@ -11,7 +11,7 @@ final class PortalWindowConfigurationTests: XCTestCase {
         let recorder = ControlActionRecorder()
         let button = NSButton(frame: NSRect(
             x: 20,
-            y: window.contentLayoutRect.maxY - 34,
+            y: (window.contentView?.bounds.maxY ?? window.frame.height) - 34,
             width: 80,
             height: 24
         ))
@@ -127,9 +127,9 @@ final class PortalWindowConfigurationTests: XCTestCase {
             window.setPinned(isPinned)
             let initialFrame = window.frame
             let points = [
-                NSPoint(x: 100, y: window.contentLayoutRect.maxY - 20),
-                NSPoint(x: 100, y: window.contentLayoutRect.midY),
-                NSPoint(x: 100, y: window.contentLayoutRect.minY + 10),
+                NSPoint(x: 100, y: (window.contentView?.bounds.maxY ?? window.frame.height) - 20),
+                NSPoint(x: 100, y: (window.contentView?.bounds.maxY ?? window.frame.height) / 2),
+                NSPoint(x: 100, y: 10),
             ]
             for point in points {
                 window.setForeground(false)
@@ -221,20 +221,30 @@ final class PortalWindowConfigurationTests: XCTestCase {
         XCTAssertEqual(window.level, strategy.level)
         XCTAssertEqual(window.collectionBehavior, strategy.collectionBehavior)
         XCTAssertTrue(window.canBecomeKey)
+        XCTAssertFalse(window.isMovable)
         XCTAssertFalse(window.isMovableByWindowBackground)
+        XCTAssertEqual(window.titlebarSeparatorStyle, .none)
+        let originalFrame = window.frame
+        window.performZoom(nil)
+        window.zoom(nil)
+        XCTAssertEqual(window.frame, originalFrame)
         XCTAssertTrue(window.styleMask.contains(.resizable))
-        XCTAssertFalse(window.styleMask.contains(.titled))
+        XCTAssertTrue(window.styleMask.contains(.titled))
+        XCTAssertTrue(window.styleMask.contains(.fullSizeContentView))
+        XCTAssertTrue(window.titlebarAppearsTransparent)
+        XCTAssertEqual(window.titleVisibility, .hidden)
         XCTAssertFalse(window.isOpaque)
         XCTAssertEqual(window.backgroundColor, .clear)
-        XCTAssertNil(window.standardWindowButton(.closeButton))
-        XCTAssertNil(window.standardWindowButton(.miniaturizeButton))
-        XCTAssertNil(window.standardWindowButton(.zoomButton))
+        XCTAssertTrue(window.standardWindowButton(.closeButton)?.isHidden == true)
+        XCTAssertTrue(window.standardWindowButton(.miniaturizeButton)?.isHidden == true)
+        XCTAssertTrue(window.standardWindowButton(.zoomButton)?.isHidden == true)
         XCTAssertEqual(window.minSize, NSSize(width: 240, height: 240))
     }
 
     @MainActor
-    func testWindowAppearanceTogglesTheSystemShadow() {
+    func testWindowAppearanceTogglesNativeSystemShadow() {
         let window = makeWindow()
+        defer { window.close() }
 
         window.updateAppearance(PortalAppearancePreferences(
             cornerRadius: .small,
@@ -244,11 +254,20 @@ final class PortalWindowConfigurationTests: XCTestCase {
         XCTAssertFalse(window.hasShadow)
 
         window.updateAppearance(PortalAppearancePreferences(
+            surfaceStyle: .dots,
             cornerRadius: .maximum,
             spacing: .medium,
             shadowEnabled: true
         ))
         XCTAssertTrue(window.hasShadow)
+
+        window.updateAppearance(PortalAppearancePreferences(
+            surfaceStyle: .outline,
+            cornerRadius: .maximum,
+            spacing: .medium,
+            shadowEnabled: true
+        ))
+        XCTAssertFalse(window.hasShadow)
     }
 
     @MainActor
@@ -843,7 +862,8 @@ final class PortalWindowConfigurationTests: XCTestCase {
 
     @MainActor
     private func clickTopBackground(in window: PortalWindow) throws {
-        let point = NSPoint(x: 10, y: window.contentLayoutRect.maxY - 20)
+        let maxY = window.contentView?.bounds.maxY ?? window.frame.height
+        let point = NSPoint(x: 10, y: maxY - 20)
         XCTAssertTrue(window.isPortalDragRegion(at: point))
         NSApplication.shared.postEvent(try event(.leftMouseUp, at: point, in: window), atStart: true)
         NSApplication.shared.sendEvent(try event(.leftMouseDown, at: point, in: window))

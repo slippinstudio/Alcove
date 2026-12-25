@@ -1603,7 +1603,7 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
         spacing: CGFloat = 0
     ) -> NSRect {
         let usableFrame = visibleFrame.insetBy(dx: spacing, dy: spacing)
-        let styleMask: NSWindow.StyleMask = [.resizable]
+        let styleMask = PortalWindow.windowStyleMask
         let snappedContentSize = PortalViewController.contentSize(
             for: gridCapacity,
             iconLayout: iconLayout
@@ -1662,7 +1662,7 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
         )
         return NSWindow.frameRect(
             forContentRect: NSRect(origin: .zero, size: contentSize),
-            styleMask: [.resizable]
+            styleMask: PortalWindow.windowStyleMask
         ).size
     }
 

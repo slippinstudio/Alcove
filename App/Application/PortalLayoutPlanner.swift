@@ -90,7 +90,7 @@ enum PortalLayoutPlanner {
             )
             let frameSize = NSWindow.frameRect(
                 forContentRect: NSRect(origin: .zero, size: contentSize),
-                styleMask: [.resizable]
+                styleMask: PortalWindow.windowStyleMask
             ).size
             let targetFrame = NSRect(
                 x: entry.referenceFrame.minX,

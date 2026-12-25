@@ -31,7 +31,7 @@ struct PortalLayoutImporter {
             )
             let frameSize = NSWindow.frameRect(
                 forContentRect: NSRect(origin: .zero, size: contentSize),
-                styleMask: [.resizable]
+                styleMask: PortalWindow.windowStyleMask
             ).size
             guard frameSize.width <= usableFrame.width,
                   frameSize.height <= usableFrame.height else {

@@ -60,6 +60,8 @@ struct PortalWindowUserPlacementTracker {
 }
 
 final class PortalWindow: NSWindow {
+    static let windowStyleMask: NSWindow.StyleMask = [.titled, .fullSizeContentView, .resizable]
+
     private let keyEligibility: Bool
     private let inactiveLevel: NSWindow.Level
     private let dragRegionHeight: CGFloat
@@ -107,15 +109,22 @@ final class PortalWindow: NSWindow {
         self.pointerLocationProvider = pointerLocationProvider
         super.init(
             contentRect: contentRect,
-            styleMask: [.resizable],
+            styleMask: Self.windowStyleMask,
             backing: .buffered,
             defer: false
         )
+        titlebarAppearsTransparent = true
+        titleVisibility = .hidden
+        titlebarSeparatorStyle = .none
+        standardWindowButton(.closeButton)?.isHidden = true
+        standardWindowButton(.miniaturizeButton)?.isHidden = true
+        standardWindowButton(.zoomButton)?.isHidden = true
         level = strategy.level
         collectionBehavior = strategy.collectionBehavior
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        hasShadow = false
+        isMovable = false
         isMovableByWindowBackground = false
         isReleasedWhenClosed = false
         minSize = NSSize(width: 240, height: 240)
@@ -125,8 +134,10 @@ final class PortalWindow: NSWindow {
     func updateAppearance(_ appearance: PortalAppearancePreferences) {
         let shapeChanged = appliedCornerRadius != appearance.cornerRadius.points
         appliedCornerRadius = appearance.cornerRadius.points
-        hasShadow = appearance.shadowEnabled
-        if shapeChanged, hasShadow {
+        let nextShadow = appearance.surfaceStyle == .outline ? false : appearance.shadowEnabled
+        let shadowChanged = hasShadow != nextShadow
+        hasShadow = nextShadow
+        if (shapeChanged || shadowChanged), hasShadow {
             invalidateShadow()
         }
     }
@@ -134,6 +145,9 @@ final class PortalWindow: NSWindow {
     override var canBecomeKey: Bool {
         keyEligibility
     }
+
+    override func performZoom(_ sender: Any?) {}
+    override func zoom(_ sender: Any?) {}
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown, canBecomeKey {
@@ -232,10 +246,11 @@ final class PortalWindow: NSWindow {
     func isPortalDragRegion(at location: NSPoint) -> Bool {
         guard !isPinned else { return false }
         let resizeBorderWidth: CGFloat = 8
+        let fullBounds = contentView?.bounds ?? NSRect(origin: .zero, size: frame.size)
         let dragRect = NSRect(
-            x: contentLayoutRect.minX + resizeBorderWidth,
-            y: contentLayoutRect.maxY - dragRegionHeight,
-            width: contentLayoutRect.width - resizeBorderWidth * 2,
+            x: fullBounds.minX + resizeBorderWidth,
+            y: fullBounds.maxY - dragRegionHeight,
+            width: fullBounds.width - resizeBorderWidth * 2,
             height: dragRegionHeight - resizeBorderWidth
         )
         guard dragRect.contains(location) else {
