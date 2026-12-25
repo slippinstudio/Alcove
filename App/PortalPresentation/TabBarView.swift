@@ -89,6 +89,8 @@ final class TabBarView: NSView {
     private var actionTargets: [TabActionTarget] = []
     private var portal: Portal?
     private var capsuleMetrics = PortalCapsuleMetrics(iconSize: .medium)
+    private var isWireframeStyle = false
+    private var wireframeStrokeColor: NSColor = .separatorColor
 
     private(set) var tabOrder: [FolderTabID] = []
     private(set) var selectedTabID: FolderTabID?
@@ -185,6 +187,17 @@ final class TabBarView: NSView {
         needsLayout = true
     }
 
+    func updateWireframeStyle(enabled: Bool, strokeColor: NSColor) {
+        isWireframeStyle = enabled
+        wireframeStrokeColor = strokeColor
+        updateTabGroupAppearance()
+        updateManagementButtonAppearance()
+        backButton.updateWireframeStyle(enabled: enabled, strokeColor: strokeColor)
+        tabButtons.values.forEach {
+            $0.updateWireframeStyle(enabled: enabled, strokeColor: strokeColor)
+        }
+    }
+
     private func configureView() {
         // The scroll view owns the document frame. Prevent an intermediate zero-width
         // autoresizing constraint from conflicting with NSStackView's arranged-subview constraints.
@@ -267,6 +280,7 @@ final class TabBarView: NSView {
         )
         button.setAccessibilityRole(.radioButton)
         button.setSelected(selected)
+        button.updateWireframeStyle(enabled: isWireframeStyle, strokeColor: wireframeStrokeColor)
         button.setAccessibilityLabel(localizedFormat(
             "portal.tab.select",
             tab.folderURL.lastPathComponent
@@ -286,14 +300,30 @@ final class TabBarView: NSView {
     private func updateManagementButtonAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             managementButton.contentTintColor = activeLabelColor
+            if isWireframeStyle {
+                let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                managementButton.wantsLayer = true
+                managementButton.layer?.shadowOpacity = isDark ? 0.65 : 0.75
+                managementButton.layer?.shadowRadius = isDark ? 3 : 2
+                managementButton.layer?.shadowOffset = CGSize(width: 0, height: -1)
+                managementButton.layer?.shadowColor = (isDark ? NSColor.black : NSColor.white).cgColor
+            } else {
+                managementButton.layer?.shadowOpacity = 0
+            }
         }
     }
 
     private func updateTabGroupAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            stackView.layer?.backgroundColor = NSColor.quaternarySystemFill.cgColor
-            stackView.layer?.borderWidth = 0.5
-            stackView.layer?.borderColor = NSColor.separatorColor.cgColor
+            if isWireframeStyle {
+                stackView.layer?.backgroundColor = NSColor.clear.cgColor
+                stackView.layer?.borderWidth = 0
+                stackView.layer?.borderColor = nil
+            } else {
+                stackView.layer?.backgroundColor = NSColor.quaternarySystemFill.cgColor
+                stackView.layer?.borderWidth = 0.5
+                stackView.layer?.borderColor = NSColor.separatorColor.cgColor
+            }
             stackView.layer?.shadowOpacity = 0
         }
     }

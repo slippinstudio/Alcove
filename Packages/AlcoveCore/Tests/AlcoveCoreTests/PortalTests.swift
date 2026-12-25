@@ -304,7 +304,7 @@ final class PortalTests: XCTestCase {
 
     func testBackgroundStyleDefaultsAndUpdatesPerPortal() throws {
         var portal = try makePortal(path: "/tmp/folder")
-        XCTAssertEqual(portal.backgroundStyle, .lowTransparency)
+        XCTAssertEqual(portal.backgroundStyle, .highTransparency)
 
         portal.updateBackgroundStyle(.highTransparency)
 
@@ -357,30 +357,37 @@ final class PortalTests: XCTestCase {
         XCTAssertEqual(portal.sortOrder, .name)
         XCTAssertEqual(portal.tint, .default)
         portal.updateSortOrder(.modificationDate)
-        portal.updateTint(.purple)
+        portal.updateTint(.mist)
 
         XCTAssertEqual(portal.sortOrder, .modificationDate)
-        XCTAssertEqual(portal.tint, .purple)
+        XCTAssertEqual(portal.tint, .mist)
         XCTAssertEqual(
             PortalSortOrder.allCases.map(\.rawValue),
             ["name", "modification_date", "creation_date"]
         )
         XCTAssertEqual(
             PortalTint.allCases.map(\.rawValue),
-            ["default", "red", "orange", "yellow", "green", "blue", "indigo", "purple"]
+            ["default", "sand", "slate", "sage", "mist", "clay"]
         )
-        XCTAssertNil(PortalTint.default.color)
         let lightDefault = PortalTint.default.resolvedColor(forDarkAppearance: false)
-        XCTAssertEqual(lightDefault.red, 0.72)
-        XCTAssertEqual(lightDefault.green, 0.72)
-        XCTAssertEqual(lightDefault.blue, 0.72)
+        XCTAssertEqual(lightDefault.red, 0.961, accuracy: 0.001)
+        XCTAssertEqual(lightDefault.green, 0.961, accuracy: 0.001)
+        XCTAssertEqual(lightDefault.blue, 0.969, accuracy: 0.001)
         let darkDefault = PortalTint.default.resolvedColor(forDarkAppearance: true)
-        XCTAssertEqual(darkDefault.red, 0.18)
-        XCTAssertEqual(darkDefault.green, 0.18)
-        XCTAssertEqual(darkDefault.blue, 0.18)
-        XCTAssertEqual(PortalTint.blue.color?.red, 0)
-        XCTAssertEqual(PortalTint.blue.color?.green, 0.48)
-        XCTAssertEqual(PortalTint.blue.color?.blue, 1)
+        XCTAssertEqual(darkDefault.red, 0.110, accuracy: 0.001)
+        XCTAssertEqual(darkDefault.green, 0.110, accuracy: 0.001)
+        XCTAssertEqual(darkDefault.blue, 0.118, accuracy: 0.001)
+        XCTAssertEqual(PortalTint.fromPersistedRawValue("red"), .clay)
+        XCTAssertEqual(PortalTint.fromPersistedRawValue("orange"), .clay)
+        XCTAssertEqual(PortalTint.fromPersistedRawValue("yellow"), .sand)
+        XCTAssertEqual(PortalTint.fromPersistedRawValue("green"), .sage)
+        XCTAssertEqual(PortalTint.fromPersistedRawValue("blue"), .slate)
+        XCTAssertEqual(PortalTint.fromPersistedRawValue("indigo"), .mist)
+        XCTAssertEqual(PortalTint.fromPersistedRawValue("purple"), .mist)
+        XCTAssertNil(PortalTint.fromPersistedRawValue("unknown"))
+        let lightWire = PortalTint.default.wireframeColor(forDarkAppearance: false)
+        let darkWire = PortalTint.default.wireframeColor(forDarkAppearance: true)
+        XCTAssertLessThan(lightWire.red, darkWire.red)
     }
 
     func testIconLayoutSupportsOnlyAppSelectedSizes() throws {

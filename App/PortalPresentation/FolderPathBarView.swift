@@ -10,6 +10,7 @@ final class FolderPathBarView: NSView {
     private(set) var actionSpacer = NSView()
     private(set) var displayedPath: String?
     private(set) var folderURL: URL?
+    private var isWireframeStyle = false
     private let pathOpener: any FolderPathOpening
     private let failurePresenter: any FolderPathOpenFailurePresenting
 
@@ -33,6 +34,34 @@ final class FolderPathBarView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         nil
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyWireframeStyle()
+    }
+
+    func updateWireframeStyle(_ enabled: Bool) {
+        isWireframeStyle = enabled
+        applyWireframeStyle()
+    }
+
+    private func applyWireframeStyle() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            if isWireframeStyle {
+                let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                let shadow = NSShadow()
+                shadow.shadowOffset = NSSize(width: 0, height: -1)
+                shadow.shadowBlurRadius = isDark ? 3 : 2
+                shadow.shadowColor = isDark
+                    ? NSColor.black.withAlphaComponent(0.65)
+                    : NSColor.white.withAlphaComponent(0.75)
+                pathLabel.wantsLayer = true
+                pathLabel.shadow = shadow
+            } else {
+                pathLabel.shadow = nil
+            }
+        }
     }
 
     func update(folderURL: URL?) {

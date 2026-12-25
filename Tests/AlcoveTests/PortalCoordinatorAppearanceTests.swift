@@ -14,7 +14,7 @@ extension PortalCoordinatorTests {
             primaryDisplay: coordinatorTestDisplay.identity
         )
         var appearance = PortalAppearancePreferences.defaults
-        appearance.surfaceStyle = .paper
+        appearance.surfaceStyle = .frosted
         let coordinator = PortalCoordinator(
             store: store,
             windowFactory: factory,
@@ -24,7 +24,7 @@ extension PortalCoordinatorTests {
         try await coordinator.restorePortals()
         let originalStates = coordinator.portalStates
         let window = try XCTUnwrap(factory.windows.first)
-        XCTAssertEqual(window.updatedAppearances.last?.surfaceStyle, .paper)
+        XCTAssertEqual(window.updatedAppearances.last?.surfaceStyle, .frosted)
         appearance.surfaceStyle = .outline
         XCTAssertTrue(coordinator.updatePortalAppearance(appearance))
         XCTAssertEqual(window.updatedAppearances.last?.surfaceStyle, .outline)

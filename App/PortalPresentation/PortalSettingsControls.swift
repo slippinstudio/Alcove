@@ -106,12 +106,10 @@ final class PortalTintSwatchButton: NSButton {
     }
 
     private var checkmarkColor: NSColor {
-        switch tint {
-        case .default, .orange, .yellow, .green:
-            .labelColor
-        case .red, .blue, .indigo, .purple:
-            .white
-        }
+        let isDarkAppearance = effectiveAppearance.bestMatch(
+            from: [.darkAqua, .aqua]
+        ) == .darkAqua
+        return isDarkAppearance ? .white : .labelColor
     }
 }
 
@@ -174,6 +172,8 @@ class PortalFlatCapsuleButton: NSButton {
     private var notificationObservation: CapsuleNotificationObservation?
     private var usesSegmentedStyle = false
     private(set) var usesSelectedAppearance = false
+    private var isWireframeStyle = false
+    private var wireframeStrokeColor: NSColor = .separatorColor
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -299,6 +299,12 @@ class PortalFlatCapsuleButton: NSButton {
         updateCapsuleAppearance()
     }
 
+    func updateWireframeStyle(enabled: Bool, strokeColor: NSColor) {
+        isWireframeStyle = enabled
+        wireframeStrokeColor = strokeColor
+        updateCapsuleAppearance()
+    }
+
     private func configureCapsule() {
         setButtonType(.momentaryPushIn)
         isBordered = false
@@ -315,72 +321,91 @@ class PortalFlatCapsuleButton: NSButton {
 
     private func updateCapsuleAppearance(isPressed: Bool = false) {
         effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let isEmphasized = window.map {
                 NSApplication.shared.isActive && $0.isKeyWindow
             } ?? true
-            let primaryForeground: NSColor = effectiveAppearance.bestMatch(
-                from: [.darkAqua, .aqua]
-            ) == .darkAqua ? .white : .black
-            let baseBackground: NSColor
-            let foreground: NSColor
-            if usesSegmentedStyle {
-                baseBackground = usesSelectedAppearance
-                    ? .tertiarySystemFill
-                    : .clear
-                foreground = primaryForeground
-            } else if usesSelectedAppearance {
-                if isEmphasized {
-                    baseBackground = .selectedContentBackgroundColor
-                } else {
-                    baseBackground = NSColor.unemphasizedSelectedContentBackgroundColor.blended(
-                        withFraction: 0.10,
-                        of: .labelColor
-                    ) ?? .unemphasizedSelectedContentBackgroundColor
-                }
-                foreground = isEmphasized
-                    ? .white
-                    : .unemphasizedSelectedTextColor
+            let primaryForeground: NSColor = isDark ? .white : .black
+            let foreground: NSColor = if usesSegmentedStyle || !usesSelectedAppearance {
+                primaryForeground
             } else {
-                baseBackground = .quaternarySystemFill
-                foreground = primaryForeground
+                isEmphasized ? .white : .unemphasizedSelectedTextColor
             }
+
             let background: NSColor
-            if isPressed {
-                background = baseBackground.blended(
-                    withFraction: 0.16,
-                    of: .labelColor
-                ) ?? baseBackground
-            } else if pointerInside {
-                background = baseBackground.blended(
-                    withFraction: 0.08,
-                    of: .labelColor
-                ) ?? baseBackground
+            let borderWidth: CGFloat
+            let borderColor: NSColor
+            if isWireframeStyle && usesSegmentedStyle {
+                background = .clear
+                borderWidth = usesSelectedAppearance ? 1 : 0
+                borderColor = wireframeStrokeColor
+            } else if isWireframeStyle {
+                background = .clear
+                borderWidth = 0.75
+                borderColor = wireframeStrokeColor
             } else {
-                background = baseBackground
+                let baseBackground: NSColor
+                if usesSegmentedStyle {
+                    baseBackground = usesSelectedAppearance ? .tertiarySystemFill : .clear
+                } else if usesSelectedAppearance {
+                    if isEmphasized {
+                        baseBackground = .selectedContentBackgroundColor
+                    } else {
+                        baseBackground = NSColor.unemphasizedSelectedContentBackgroundColor.blended(
+                            withFraction: 0.10,
+                            of: .labelColor
+                        ) ?? .unemphasizedSelectedContentBackgroundColor
+                    }
+                } else {
+                    baseBackground = .quaternarySystemFill
+                }
+                if isPressed {
+                    background = baseBackground.blended(
+                        withFraction: 0.16,
+                        of: .labelColor
+                    ) ?? baseBackground
+                } else if pointerInside {
+                    background = baseBackground.blended(
+                        withFraction: 0.08,
+                        of: .labelColor
+                    ) ?? baseBackground
+                } else {
+                    background = baseBackground
+                }
+                if usesSegmentedStyle {
+                    borderWidth = usesSelectedAppearance ? 0.75 : 0
+                    borderColor = NSColor.separatorColor
+                } else {
+                    borderWidth = usesSelectedAppearance
+                        ? (isEmphasized ? 0 : 1)
+                        : 0.5
+                    borderColor = usesSelectedAppearance && !isEmphasized
+                        ? NSColor.secondaryLabelColor
+                        : NSColor.separatorColor
+                }
             }
-            attributedTitle = NSAttributedString(
-                string: title,
-                attributes: [
-                    .font: NSFont.systemFont(
-                        ofSize: NSFont.systemFontSize(for: metrics.controlSize),
-                        weight: usesSelectedAppearance ? .semibold : .regular
-                    ),
-                    .foregroundColor: foreground,
-                ]
-            )
+
+            var attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(
+                    ofSize: NSFont.systemFontSize(for: metrics.controlSize),
+                    weight: usesSelectedAppearance ? .semibold : .regular
+                ),
+                .foregroundColor: foreground,
+            ]
+            if isWireframeStyle {
+                let shadow = NSShadow()
+                shadow.shadowOffset = NSSize(width: 0, height: -1)
+                shadow.shadowBlurRadius = isDark ? 3 : 2
+                shadow.shadowColor = isDark
+                    ? NSColor.black.withAlphaComponent(0.65)
+                    : NSColor.white.withAlphaComponent(0.75)
+                attributes[.shadow] = shadow
+            }
+            attributedTitle = NSAttributedString(string: title, attributes: attributes)
             contentTintColor = foreground
             layer?.backgroundColor = background.cgColor
-            if usesSegmentedStyle {
-                layer?.borderWidth = usesSelectedAppearance ? 0.75 : 0
-                layer?.borderColor = NSColor.separatorColor.cgColor
-            } else {
-                layer?.borderWidth = usesSelectedAppearance
-                    ? (isEmphasized ? 0 : 1)
-                    : 0.5
-                layer?.borderColor = usesSelectedAppearance && !isEmphasized
-                    ? NSColor.secondaryLabelColor.cgColor
-                    : NSColor.separatorColor.cgColor
-            }
+            layer?.borderWidth = borderWidth
+            layer?.borderColor = borderColor.cgColor
             layer?.shadowOpacity = 0
         }
     }

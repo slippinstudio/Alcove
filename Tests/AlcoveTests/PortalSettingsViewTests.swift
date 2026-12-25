@@ -290,7 +290,7 @@ extension TabBarViewTests {
         let tab = makeTab(name: "First")
         var portal = try makePortal(tabs: [tab], selected: tab.id)
         portal.updateSortOrder(.creationDate)
-        portal.updateTint(.green)
+        portal.updateTint(.sage)
         let tabBar = TabBarView(frame: .zero)
         var sortOrders: [PortalSortOrder] = []
         var tints: [PortalTint] = []
@@ -314,7 +314,7 @@ extension TabBarViewTests {
             $0.title.isEmpty && $0.attributedTitle.string.isEmpty
         })
         XCTAssertEqual(settings.tintOptionButtons.map(\.isOptionSelected), [
-            false, false, false, false, true, false, false, false,
+            false, false, false, true, false, false,
         ])
         XCTAssertTrue(settings.tintOptionButtons.allSatisfy { button in
             button.hitTest(NSPoint(x: button.frame.midX, y: button.frame.midY)) === button
@@ -333,7 +333,7 @@ extension TabBarViewTests {
         XCTAssertEqual(defaultSwatchColor.redComponent, expectedDefault.red, accuracy: 0.001)
         XCTAssertEqual(defaultSwatchColor.greenComponent, expectedDefault.green, accuracy: 0.001)
         XCTAssertEqual(defaultSwatchColor.blueComponent, expectedDefault.blue, accuracy: 0.001)
-        let selectedTint = settings.tintOptionButtons[4]
+        let selectedTint = settings.tintOptionButtons[3]
         selectedTint.layoutSubtreeIfNeeded()
         selectedTint.displayIfNeeded()
         XCTAssertEqual(selectedTint.accessibilityRole(), .radioButton)
@@ -341,10 +341,10 @@ extension TabBarViewTests {
         XCTAssertEqual(selectedTint.swatchView.layer?.cornerRadius, 14)
         XCTAssertNotNil(selectedTint.swatchView.layer?.backgroundColor)
         XCTAssertNotNil(selectedTint.checkmarkView.image)
-        settings.tintOptionButtons[5].performClick(nil)
+        settings.tintOptionButtons[2].performClick(nil)
 
         XCTAssertEqual(sortOrders, [.name])
-        XCTAssertEqual(tints, [.blue])
+        XCTAssertEqual(tints, [.slate])
     }
 
     @MainActor
@@ -353,7 +353,7 @@ extension TabBarViewTests {
         let tab = makeTab(name: "Folder")
         var portal = try makePortal(tabs: [tab], selected: tab.id)
         portal.updateSortOrder(.creationDate)
-        portal.updateTint(.blue)
+        portal.updateTint(.slate)
         tabBar.configure(with: portal)
         defer { tabBar.closeSettingsWindow() }
 
@@ -371,7 +371,7 @@ extension TabBarViewTests {
 
         windowController.update(portal)
         XCTAssertEqual(settings.tintOptionButtons.map(\.isOptionSelected), [
-            false, false, false, false, false, true, false, false,
+            false, false, true, false, false, false,
         ])
     }
 

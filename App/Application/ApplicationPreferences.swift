@@ -35,13 +35,12 @@ enum PortalSpacing: Int, CaseIterable, Sendable {
     case small
     case medium
     case large
-    /// Retained only to decode existing preferences and layout backups.
     case maximum
 
-    static let selectableCases: [PortalSpacing] = [.minimum, .small, .medium, .large]
+    static let selectableCases: [PortalSpacing] = allCases
 
     var normalizedSelection: PortalSpacing {
-        self == .maximum ? .large : self
+        self
     }
 
     var points: CGFloat {
@@ -50,38 +49,47 @@ enum PortalSpacing: Int, CaseIterable, Sendable {
         case .small: 4
         case .medium: 6
         case .large: 8
-        case .maximum: 8
+        case .maximum: 10
         }
     }
 }
 
 enum PortalSurfaceStyle: String, CaseIterable, Sendable {
-    case translucent
-    case matte
-    case smoke
-    case softTint = "soft_tint"
-    case gradient
-    case paper
+    case liquidGlass = "liquid_glass"
+    case frosted
+    case dots
     case outline
+
+    static func fromPersistedRawValue(_ rawValue: String) -> PortalSurfaceStyle? {
+        if let style = PortalSurfaceStyle(rawValue: rawValue) {
+            return style
+        }
+        switch rawValue {
+        case "specular", "mica", "translucent", "smoke", "soft_tint":
+            return .frosted
+        case "grain", "matte", "gradient", "paper":
+            return .dots
+        default:
+            return nil
+        }
+    }
 
     var title: String {
         NSLocalizedString("portal.surface.\(rawValue)", comment: "Portal background surface style")
     }
 
     var supportsTransparency: Bool {
-        switch self {
-        case .translucent, .smoke, .outline: true
-        case .matte, .softTint, .gradient, .paper: false
-        }
+        true
     }
 }
 
 struct PortalAppearancePreferences: Equatable, Sendable {
     static let defaults = PortalAppearancePreferences(
         iconSize: .medium,
-        backgroundStyle: .lowTransparency,
+        backgroundStyle: .highTransparency,
+        surfaceStyle: .liquidGlass,
         cornerRadius: .medium,
-        spacing: .small,
+        spacing: .medium,
         shadowEnabled: false
     )
 
@@ -94,8 +102,8 @@ struct PortalAppearancePreferences: Equatable, Sendable {
 
     init(
         iconSize: IconSize = .medium,
-        backgroundStyle: PortalBackgroundStyle = .lowTransparency,
-        surfaceStyle: PortalSurfaceStyle = .translucent,
+        backgroundStyle: PortalBackgroundStyle = .highTransparency,
+        surfaceStyle: PortalSurfaceStyle = .liquidGlass,
         cornerRadius: PortalCornerRadius,
         spacing: PortalSpacing,
         shadowEnabled: Bool
@@ -158,8 +166,9 @@ final class ApplicationPreferencesController: ApplicationPreferencesControlling 
         ) ?? defaults.iconSize
         let backgroundStyle = userDefaults.string(forKey: Key.portalBackgroundStyle)
             .flatMap(PortalBackgroundStyle.init(rawValue:)) ?? defaults.backgroundStyle
-        let surfaceStyle = userDefaults.string(forKey: Key.portalSurfaceStyle)
-            .flatMap(PortalSurfaceStyle.init(rawValue:)) ?? defaults.surfaceStyle
+        let rawSurfaceStyle = userDefaults.string(forKey: Key.portalSurfaceStyle)
+        let surfaceStyle = rawSurfaceStyle
+            .flatMap(PortalSurfaceStyle.fromPersistedRawValue) ?? defaults.surfaceStyle
         portalAppearance = PortalAppearancePreferences(
             iconSize: iconSize,
             backgroundStyle: backgroundStyle,
@@ -172,6 +181,12 @@ final class ApplicationPreferencesController: ApplicationPreferencesControlling 
             userDefaults.set(
                 portalAppearance.backgroundStyle.rawValue,
                 forKey: Key.portalBackgroundStyle
+            )
+        }
+        if rawSurfaceStyle != portalAppearance.surfaceStyle.rawValue {
+            userDefaults.set(
+                portalAppearance.surfaceStyle.rawValue,
+                forKey: Key.portalSurfaceStyle
             )
         }
         if portalAppearance.spacing != spacing {

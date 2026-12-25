@@ -414,13 +414,11 @@ final class PortalSettingsViewController: NSViewController {
     private func tintTitle(_ tint: PortalTint) -> String {
         switch tint {
         case .default: NSLocalizedString("portal.tint.default", comment: "Default tint")
-        case .red: NSLocalizedString("portal.tint.red", comment: "Red tint")
-        case .orange: NSLocalizedString("portal.tint.orange", comment: "Orange tint")
-        case .yellow: NSLocalizedString("portal.tint.yellow", comment: "Yellow tint")
-        case .green: NSLocalizedString("portal.tint.green", comment: "Green tint")
-        case .blue: NSLocalizedString("portal.tint.blue", comment: "Blue tint")
-        case .indigo: NSLocalizedString("portal.tint.indigo", comment: "Indigo tint")
-        case .purple: NSLocalizedString("portal.tint.purple", comment: "Purple tint")
+        case .sand: NSLocalizedString("portal.tint.sand", comment: "Sand tint")
+        case .slate: NSLocalizedString("portal.tint.slate", comment: "Slate tint")
+        case .sage: NSLocalizedString("portal.tint.sage", comment: "Sage tint")
+        case .mist: NSLocalizedString("portal.tint.mist", comment: "Mist tint")
+        case .clay: NSLocalizedString("portal.tint.clay", comment: "Clay tint")
         }
     }
 }

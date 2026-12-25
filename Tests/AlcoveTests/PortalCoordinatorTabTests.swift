@@ -226,7 +226,7 @@ extension PortalCoordinatorTests {
         try await coordinator.restorePortals()
 
         await coordinator.setSortOrder(.modificationDate, for: portal.id)
-        await coordinator.setTint(.purple, for: portal.id)
+        await coordinator.setTint(.mist, for: portal.id)
 
         XCTAssertEqual(coordinator.portalStates, [portal])
         XCTAssertEqual(factory.windows[0].updatedPortals, [portal, portal])
@@ -246,9 +246,9 @@ extension PortalCoordinatorTests {
         await coordinator.waitForTabMutationForTesting()
         XCTAssertEqual(coordinator.portalStates[0].sortOrder, .modificationDate)
 
-        factory.windows[0].onSetTint?(.indigo)
+        factory.windows[0].onSetTint?(.sage)
         await coordinator.waitForTabMutationForTesting()
-        XCTAssertEqual(coordinator.portalStates[0].tint, .indigo)
+        XCTAssertEqual(coordinator.portalStates[0].tint, .sage)
 
         factory.windows[0].onSetPinned?(true)
         await coordinator.waitForTabMutationForTesting()
@@ -287,7 +287,7 @@ extension PortalCoordinatorTests {
     func testLocatingFolderPreservesTabIdentityAndPersistsBeforeWindowUpdate() async throws {
         try await withPortalDirectory { replacement in
             var portal = try makePortal(path: "/tmp/missing", x: 10)
-            portal.updateBackgroundStyle(.lowTransparency)
+            portal.updateBackgroundStyle(.highTransparency)
             portal.updateIconSize(.large)
             let store = PortalStoreSpy(portals: [portal])
             let factory = PortalWindowFactorySpy()
@@ -304,7 +304,7 @@ extension PortalCoordinatorTests {
             let updated = coordinator.portalStates[0]
             XCTAssertEqual(updated.tabs[0].id, portal.selectedTabID)
             XCTAssertEqual(updated.tabs[0].folderURL, replacement.standardizedFileURL)
-            XCTAssertEqual(updated.backgroundStyle, .lowTransparency)
+            XCTAssertEqual(updated.backgroundStyle, .highTransparency)
             XCTAssertEqual(updated.iconLayout, .fixed(.medium))
             XCTAssertEqual(factory.windows[0].updatedPortals.last, updated)
             let saves = await store.savedSnapshots()

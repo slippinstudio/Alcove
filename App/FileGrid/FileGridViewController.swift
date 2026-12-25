@@ -28,7 +28,7 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
     private var metrics: GridMetrics
     private var gridCapacity: GridCapacity
     private var items: [FileItem] = []
-    private var nameBackdropEnabled = false
+    private var nameTextShadowEnabled = false
     private var compressionTask: Task<Void, Never>?
     private var activeRenamingItemID: FileIdentity?
     private var pendingItemsAfterRename: [FileItem]?
@@ -202,11 +202,11 @@ final class FileGridViewController: NSViewController, NSMenuItemValidation {
         items[index]
     }
 
-    func updateNameBackdropEnabled(_ enabled: Bool) {
-        nameBackdropEnabled = enabled
+    func updateNameTextShadowEnabled(_ enabled: Bool) {
+        nameTextShadowEnabled = enabled
         guard isViewLoaded else { return }
         for case let cell as FileItemCell in collectionView.visibleItems() {
-            cell.updateNameBackdropEnabled(enabled)
+            cell.updateNameTextShadowEnabled(enabled)
         }
     }
 
@@ -769,7 +769,7 @@ extension FileGridViewController: NSCollectionViewDataSource, NSCollectionViewDe
             position: indexPath.item + 1,
             itemCount: items.count,
             opensDirectoryInPanel: onNavigateDirectory != nil,
-            nameBackdropEnabled: nameBackdropEnabled,
+            nameTextShadowEnabled: nameTextShadowEnabled,
             onOpen: { [weak self] in self?.open(item) ?? false }
         )
         return fileCell

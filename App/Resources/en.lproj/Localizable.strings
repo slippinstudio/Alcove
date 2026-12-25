@@ -167,13 +167,11 @@
 "portal.sort.modification_date" = "Date Modified";
 "portal.sort.creation_date" = "Date Created";
 "portal.tint.default" = "Default";
-"portal.tint.red" = "Red";
-"portal.tint.orange" = "Orange";
-"portal.tint.yellow" = "Yellow";
-"portal.tint.green" = "Green";
-"portal.tint.blue" = "Blue";
-"portal.tint.indigo" = "Indigo";
-"portal.tint.purple" = "Purple";
+"portal.tint.sand" = "Sand";
+"portal.tint.slate" = "Slate";
+"portal.tint.sage" = "Sage";
+"portal.tint.mist" = "Mist";
+"portal.tint.clay" = "Clay";
 "portal.remove.menu" = "Delete Panel…";
 "portal.remove.confirm.title" = "Delete This Panel?";
 "portal.remove.confirm.detail" = "This removes the panel from Alcove. It does not delete any files or folders.";
@@ -234,11 +232,8 @@
 
 /* Portal surface styles */
 "application.settings.surface_style" = "Background Style";
-"portal.surface.translucent" = "Translucent";
-"portal.surface.matte" = "Matte";
-"portal.surface.smoke" = "Smoke";
-"portal.surface.soft_tint" = "Soft Tint";
-"portal.surface.gradient" = "Subtle Gradient";
-"portal.surface.paper" = "Paper";
-"portal.surface.outline" = "Outline";
+"portal.surface.dots" = "Dot Grid";
+"portal.surface.liquid_glass" = "Liquid Glass";
+"portal.surface.frosted" = "Frosted";
+"portal.surface.outline" = "Pure Wireframe";
 "application.settings.transparency.opaque_hint" = "This style uses an opaque background. Your transparency setting is kept for translucent styles.";

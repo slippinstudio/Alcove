@@ -36,7 +36,7 @@ actor PortalStore: PortalStoring {
         fileSystem: any PortalStoreFileSystem = FoundationPortalStoreFileSystem(),
         legacyDisplayResolver: any LegacyDisplayResolving = UnavailableLegacyDisplayResolver(),
         globalIconSize: IconSize = .medium,
-        globalBackgroundStyle: PortalBackgroundStyle = .lowTransparency
+        globalBackgroundStyle: PortalBackgroundStyle = .highTransparency
     ) {
         self.url = url
         self.fileSystem = fileSystem

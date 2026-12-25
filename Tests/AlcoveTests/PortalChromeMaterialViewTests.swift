@@ -5,67 +5,67 @@ import XCTest
 
 final class PortalChromeMaterialViewTests: XCTestCase {
     @MainActor
-    func testEveryStyleRendersItsBackgroundAcrossAppearancesAndOutputScales() throws {
-        let expectedAlphas: [(PortalSurfaceStyle, CGFloat)] = [
-            (.translucent, 0.72), (.matte, 1), (.smoke, 0.95),
-            (.softTint, 1), (.gradient, 1), (.paper, 1), (.outline, 0.20),
-        ]
-        let surface = makeSurface(backgroundStyle: .lowTransparency)
+    func testEveryStyleRendersAcrossAppearancesAndOutputScales() throws {
+        let surface = makeSurface(backgroundStyle: .standard)
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let isDark = appearance == .darkAqua
             surface.appearance = NSAppearance(named: appearance)
             surface.viewDidChangeEffectiveAppearance()
             for outputScale: CGFloat in [1, 2] {
-                for (style, alpha) in expectedAlphas {
+                for style in PortalSurfaceStyle.allCases {
                     surface.updateSurfaceStyle(style)
                     let raster = try PortalSurfaceRaster.render(surface, outputScale: outputScale)
                     let color = raster.color(x: raster.width / 2, y: raster.height / 2)
-                    XCTAssertEqual(color.alphaComponent, alpha, accuracy: 0.001,
-                                   "\(style) / \(appearance) / output \(outputScale)x")
-                    if style == .matte {
-                        XCTAssertEqual(color.redComponent, appearance == .aqua ? 0.955 : 0.105,
-                                       accuracy: 0.001)
+                    let expectedAlpha: CGFloat = switch style {
+                    case .outline: 0
+                    case .liquidGlass: 0.82 * (isDark ? 0.62 : 0.58)
+                    case .dots, .frosted: 0.82
                     }
+                    XCTAssertEqual(color.alphaComponent, expectedAlpha, accuracy: 0.02,
+                                   "\(style) / \(appearance) / output \(outputScale)x")
                 }
             }
         }
     }
 
     @MainActor
-    func testDecorationsRenderAndAreReplacedWhenReturningToTranslucency() throws {
+    func testDecorationsRenderAndAreReplacedWhenSwitchingStyles() throws {
+        let surface = makeSurface(backgroundStyle: .lowTransparency)
+        surface.appearance = NSAppearance(named: .darkAqua)
+        surface.viewDidChangeEffectiveAppearance()
+
+        surface.updateSurfaceStyle(.dots)
+        let dots = try PortalSurfaceRaster.render(surface)
+        let dotReds = (8..<44).flatMap { y in
+            (8..<44).map { x in dots.color(x: x, y: y).redComponent }
+        }
+        XCTAssertGreaterThan(
+            try XCTUnwrap(dotReds.max()) - XCTUnwrap(dotReds.min()),
+            0.005
+        )
+
+        surface.updateSurfaceStyle(.outline)
+        let outline = try PortalSurfaceRaster.render(surface)
+        XCTAssertEqual(outline.color(x: 32, y: 32).alphaComponent, 0, accuracy: 0.001)
+    }
+
+    @MainActor
+    func testLiquidGlassIsMoreTransmissiveAndBrighterAtTopEdgeThanFrosted() throws {
         let surface = makeSurface(backgroundStyle: .standard)
         surface.appearance = NSAppearance(named: .darkAqua)
         surface.viewDidChangeEffectiveAppearance()
-        surface.updateSurfaceStyle(.gradient)
-        let gradient = try PortalSurfaceRaster.render(surface)
-        let first = gradient.color(x: 32, y: 16)
-        let second = gradient.color(x: 32, y: 48)
-        XCTAssertGreaterThan(abs(first.redComponent - second.redComponent), 0.005)
-        let resized = try PortalSurfaceRaster.render(surface, size: NSSize(width: 128, height: 128))
-        XCTAssertEqual(resized.color(x: 64, y: 32).redComponent, first.redComponent, accuracy: 0.002)
-        XCTAssertEqual(resized.color(x: 64, y: 96).redComponent, second.redComponent, accuracy: 0.002)
 
-        surface.updateSurfaceStyle(.paper)
-        let paper = try PortalSurfaceRaster.render(surface)
-        let paperColors = (16..<48).flatMap { y in
-            (16..<48).map { x in paper.color(x: x, y: y) }
-        }
-        XCTAssertTrue(paperColors.allSatisfy { abs($0.alphaComponent - 1) < 0.001 })
-        let redComponents = paperColors.map(\.redComponent)
-        XCTAssertGreaterThan(
-            try XCTUnwrap(redComponents.max()) - XCTUnwrap(redComponents.min()), 0.002
-        )
+        surface.updateSurfaceStyle(.frosted)
+        let frostedRaster = try PortalSurfaceRaster.render(surface)
+        let frostedCenter = frostedRaster.color(x: 32, y: 32)
 
-        for decoration in [PortalSurfaceStyle.gradient, .paper] {
-            surface.updateSurfaceStyle(decoration)
-            _ = try PortalSurfaceRaster.render(surface)
-            surface.updateSurfaceStyle(.translucent)
-            for _ in 0..<3 {
-                surface.materialView?.needsDisplay = true
-                let color = try surfaceColor(of: surface)
-                XCTAssertEqual(color.alphaComponent, 0.62, accuracy: 0.001)
-                XCTAssertEqual(color.redComponent, 0, accuracy: 0.001)
-            }
-        }
+        surface.updateSurfaceStyle(.liquidGlass)
+        let glassRaster = try PortalSurfaceRaster.render(surface)
+        let glassCenter = glassRaster.color(x: 32, y: 32)
+        let glassTopEdge = glassRaster.color(x: 32, y: 1)
+
+        XCTAssertLessThan(glassCenter.alphaComponent, frostedCenter.alphaComponent - 0.15)
+        XCTAssertGreaterThan(glassTopEdge.redComponent, glassCenter.redComponent + 0.05)
     }
 
     @MainActor
@@ -92,12 +92,13 @@ final class PortalChromeMaterialViewTests: XCTestCase {
     }
 
     @MainActor
-    func testAccessibilityChangesRebuildBetweenTranslucentAndOpaqueSurfaces() throws {
+    func testAccessibilityChangesRebuildBetweenStyledAndOpaqueSurfaces() throws {
         let content = NSView()
         let options = AccessibilityOptionsBox(.standard)
         let host = PortalChromeMaterialView(
             contentView: content,
-            backgroundStyle: .lowTransparency,
+            backgroundStyle: .standard,
+            surfaceStyle: .dots,
             accessibilityProvider: { options.value },
             notificationCenter: NotificationCenter()
         )
@@ -119,7 +120,7 @@ final class PortalChromeMaterialViewTests: XCTestCase {
         host.rebuildMaterial()
 
         XCTAssertEqual(host.materialPath, .styled)
-        XCTAssertEqual(try surfaceColor(of: host).alphaComponent, 0.72, accuracy: 0.001)
+        XCTAssertEqual(try surfaceColor(of: host).alphaComponent, 0.82, accuracy: 0.01)
     }
 
     @MainActor
@@ -153,7 +154,7 @@ final class PortalChromeMaterialViewTests: XCTestCase {
     }
 
     @MainActor
-    func testDefaultSurfaceIsStaticTranslucentAndContainsContent() throws {
+    func testDefaultSurfaceIsStaticLiquidGlassAndContainsContent() throws {
         let content = NSView()
         let surface = PortalChromeMaterialView(
             contentView: content,
@@ -166,27 +167,25 @@ final class PortalChromeMaterialViewTests: XCTestCase {
         let material = try XCTUnwrap(surface.materialView)
         let color = try surfaceColor(of: surface)
         XCTAssertEqual(surface.materialPath, .styled)
+        XCTAssertEqual(surface.surfaceStyle, .liquidGlass)
         XCTAssertFalse(material is NSGlassEffectView)
         XCTAssertFalse(material is NSVisualEffectView)
         XCTAssertTrue(content.isDescendant(of: material))
-        XCTAssertEqual(color.redComponent, 1, accuracy: 0.001)
-        XCTAssertEqual(color.greenComponent, 1, accuracy: 0.001)
-        XCTAssertEqual(color.blueComponent, 1, accuracy: 0.001)
-        XCTAssertEqual(color.alphaComponent, 0.72, accuracy: 0.001)
+        XCTAssertEqual(color.alphaComponent, 0.64 * 0.58, accuracy: 0.02)
     }
 
     @MainActor
     func testEveryTransparencyLevelUpdatesStaticSurfaceInPlace() throws {
         let surface = makeSurface(backgroundStyle: .maximumTransparency)
         let material = surface.materialView
-        let expectedAlphas: [CGFloat] = [0.32, 0.42, 0.52, 0.62, 0.72, 0.72]
+        let expectedAlphas: [CGFloat] = [0.32, 0.48, 0.64, 0.82, 1.00, 1.00]
 
         for (style, expectedAlpha) in zip(PortalBackgroundStyle.allCases, expectedAlphas) {
             surface.updateBackgroundStyle(style)
             XCTAssertEqual(
                 try surfaceColor(of: surface).alphaComponent,
                 expectedAlpha,
-                accuracy: 0.001
+                accuracy: 0.01
             )
             XCTAssertTrue(surface.materialView === material)
         }
@@ -194,14 +193,13 @@ final class PortalChromeMaterialViewTests: XCTestCase {
 
     @MainActor
     func testPortalTintChangesSubtleHueWithoutReplacingSurface() throws {
-        let surface = makeSurface(backgroundStyle: .standard, portalTint: .red)
+        let surface = makeSurface(backgroundStyle: .standard, portalTint: .clay)
         let material = surface.materialView
         var color = try surfaceColor(of: surface)
         XCTAssertGreaterThan(color.redComponent, color.blueComponent)
-        XCTAssertLessThan(color.redComponent - color.blueComponent, 0.25)
-        XCTAssertEqual(color.alphaComponent, 0.62, accuracy: 0.001)
+        XCTAssertEqual(color.alphaComponent, 0.82, accuracy: 0.01)
 
-        surface.updatePortalTint(.blue)
+        surface.updatePortalTint(.slate)
 
         color = try surfaceColor(of: surface)
         XCTAssertGreaterThan(color.blueComponent, color.redComponent)
@@ -220,10 +218,9 @@ final class PortalChromeMaterialViewTests: XCTestCase {
         surface.viewDidChangeEffectiveAppearance()
         let dark = try surfaceColor(of: surface)
 
-        XCTAssertEqual(light.redComponent, 1, accuracy: 0.001)
-        XCTAssertEqual(dark.redComponent, 0, accuracy: 0.001)
-        XCTAssertEqual(light.alphaComponent, 0.62, accuracy: 0.001)
-        XCTAssertEqual(dark.alphaComponent, 0.62, accuracy: 0.001)
+        XCTAssertGreaterThan(light.redComponent, dark.redComponent + 0.5)
+        XCTAssertEqual(light.alphaComponent, 0.82, accuracy: 0.01)
+        XCTAssertEqual(dark.alphaComponent, 0.82, accuracy: 0.01)
     }
 
     @MainActor
@@ -238,6 +235,18 @@ final class PortalChromeMaterialViewTests: XCTestCase {
             XCTAssertEqual(surface.alphaValue, 1, accuracy: 0.001)
             XCTAssertFalse(surface.materialView is NSGlassEffectView)
             XCTAssertFalse(surface.materialView is NSVisualEffectView)
+        }
+
+        let opaqueOnly = PortalAccessibilityOptions(
+            reduceTransparency: true,
+            increaseContrast: false,
+            reduceMotion: false
+        )
+        for style in [PortalSurfaceStyle.outline, .liquidGlass] {
+            let surface = makeSurface(surfaceStyle: style, accessibility: opaqueOnly)
+            XCTAssertEqual(surface.materialPath, .accessibilityOpaque)
+            XCTAssertEqual(surface.layer?.borderWidth, 1)
+            XCTAssertFalse(surface.isWireframeActive)
         }
     }
 
@@ -263,16 +272,16 @@ final class PortalChromeMaterialViewTests: XCTestCase {
             XCTAssertEqual(surface.rebuildCount, originalRebuildCount)
             XCTAssertFalse(originalMaterial is NSGlassEffectView)
             XCTAssertFalse(originalMaterial is NSVisualEffectView)
-            XCTAssertEqual(surface.layer?.borderWidth, style == .outline ? 1 : 0)
+            XCTAssertEqual(surface.layer?.borderWidth, style == .liquidGlass ? 0.5 : 1)
         }
 
-        surface.updateSurfaceStyle(.translucent)
-        XCTAssertEqual(try surfaceColor(of: surface).alphaComponent, 0.72, accuracy: 0.001)
-        XCTAssertEqual(surface.layer?.borderWidth, 0)
+        surface.updateSurfaceStyle(.dots)
+        XCTAssertEqual(try surfaceColor(of: surface).alphaComponent, 0.64, accuracy: 0.01)
+        XCTAssertEqual(surface.layer?.borderWidth, 1)
     }
 
     @MainActor
-    func testOpaqueChoicesIgnoreTransparencyWhileSmokeAndOutlineRespond() throws {
+    func testEveryNonOutlineStyleRespondsToTransparency() throws {
         let surface = makeSurface()
         for style in PortalSurfaceStyle.allCases {
             surface.updateSurfaceStyle(style)
@@ -280,11 +289,11 @@ final class PortalChromeMaterialViewTests: XCTestCase {
             let transparent = try surfaceColor(of: surface)
             surface.updateBackgroundStyle(.lowTransparency)
             let solid = try surfaceColor(of: surface)
-            if style.supportsTransparency {
-                XCTAssertGreaterThan(solid.alphaComponent, transparent.alphaComponent)
+            if style == .outline {
+                XCTAssertEqual(transparent.alphaComponent, 0, accuracy: 0.001)
+                XCTAssertEqual(solid.alphaComponent, 0, accuracy: 0.001)
             } else {
-                XCTAssertEqual(transparent.alphaComponent, 1, accuracy: 0.001)
-                XCTAssertEqual(solid.alphaComponent, 1, accuracy: 0.001)
+                XCTAssertGreaterThan(solid.alphaComponent, transparent.alphaComponent)
             }
         }
     }
@@ -292,7 +301,7 @@ final class PortalChromeMaterialViewTests: XCTestCase {
     @MainActor
     func testEveryStyleAdaptsToAppearance() throws {
         let surface = makeSurface()
-        for style in PortalSurfaceStyle.allCases {
+        for style in PortalSurfaceStyle.allCases where style != .outline {
             surface.updateSurfaceStyle(style)
             surface.appearance = NSAppearance(named: .aqua)
             surface.viewDidChangeEffectiveAppearance()
@@ -301,7 +310,11 @@ final class PortalChromeMaterialViewTests: XCTestCase {
             surface.viewDidChangeEffectiveAppearance()
             let dark = try surfaceColor(of: surface)
             XCTAssertGreaterThan(light.redComponent, dark.redComponent)
-            XCTAssertEqual(light.alphaComponent, dark.alphaComponent, accuracy: 0.001)
+            if style == .liquidGlass {
+                XCTAssertLessThan(light.alphaComponent, dark.alphaComponent)
+            } else {
+                XCTAssertEqual(light.alphaComponent, dark.alphaComponent, accuracy: 0.01)
+            }
         }
     }
 
@@ -338,12 +351,14 @@ final class PortalChromeMaterialViewTests: XCTestCase {
     private func makeSurface(
         backgroundStyle: PortalBackgroundStyle = .standard,
         portalTint: PortalTint = .default,
+        surfaceStyle: PortalSurfaceStyle = .dots,
         accessibility: PortalAccessibilityOptions = .standard
     ) -> PortalChromeMaterialView {
         PortalChromeMaterialView(
             contentView: NSView(),
             backgroundStyle: backgroundStyle,
             portalTint: portalTint,
+            surfaceStyle: surfaceStyle,
             accessibilityProvider: { accessibility },
             notificationCenter: NotificationCenter()
         )

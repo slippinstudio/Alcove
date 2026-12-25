@@ -11,12 +11,12 @@ final class AlcoveLayoutBackupCodecTests: XCTestCase {
         try portal.selectTab(secondTabID)
         portal.updatePinned(true)
         portal.updateSortOrder(.modificationDate)
-        portal.updateTint(.blue)
+        portal.updateTint(.slate)
         portal.updateGridCapacity(try GridCapacity(columns: 5, rows: 2))
         let appearance = PortalAppearancePreferences(
             iconSize: .large,
             backgroundStyle: .highTransparency,
-            surfaceStyle: .paper,
+            surfaceStyle: .liquidGlass,
             cornerRadius: .small,
             spacing: .maximum,
             shadowEnabled: false
@@ -30,7 +30,7 @@ final class AlcoveLayoutBackupCodecTests: XCTestCase {
         let json = try XCTUnwrap(String(data: data, encoding: .utf8))
         XCTAssertTrue(json.contains("\"format\" : \"com.alcove.layout-backup\""))
         XCTAssertTrue(json.contains("\"version\" : 2"))
-        XCTAssertTrue(json.contains("\"surface_style\" : \"paper\""))
+        XCTAssertTrue(json.contains("\"surface_style\" : \"liquid_glass\""))
         XCTAssertFalse(json.contains("background_type"))
         XCTAssertTrue(json.contains("\"background_style\" : \"high_transparency\""))
         XCTAssertTrue(json.contains("\"kind\" : \"home_relative\""))
@@ -41,15 +41,15 @@ final class AlcoveLayoutBackupCodecTests: XCTestCase {
         let backup = try AlcoveLayoutBackupCodec.decode(data, homeDirectory: home)
         XCTAssertEqual(backup.global.iconSize, .large)
         XCTAssertEqual(backup.global.backgroundStyle, .highTransparency)
-        XCTAssertEqual(backup.global.surfaceStyle, .paper)
+        XCTAssertEqual(backup.global.surfaceStyle, .liquidGlass)
         XCTAssertEqual(backup.global.cornerRadius, .small)
-        XCTAssertEqual(backup.global.spacing, .large)
+        XCTAssertEqual(backup.global.spacing, .maximum)
         XCTAssertFalse(backup.global.shadowEnabled)
         XCTAssertEqual(backup.portals.count, 1)
         let restored = try XCTUnwrap(backup.portals.first)
         XCTAssertEqual(restored.id, portal.id)
         XCTAssertEqual(restored.sortOrder, .modificationDate)
-        XCTAssertEqual(restored.tint, .blue)
+        XCTAssertEqual(restored.tint, .slate)
         XCTAssertTrue(restored.isPinned)
         XCTAssertEqual(restored.size, CGSize(width: 300, height: 200))
         XCTAssertEqual(restored.gridCapacity, try GridCapacity(columns: 5, rows: 2))
@@ -114,12 +114,12 @@ final class AlcoveLayoutBackupCodecTests: XCTestCase {
             XCTAssertEqual(try AlcoveLayoutBackupCodec.decode(data).global.surfaceStyle, style)
         }
         try assertReplacement(
-            "\"surface_style\":\"translucent\"",
+            "\"surface_style\":\"dots\"",
             with: "\"surface_style\":\"unknown\"",
             produces: .invalidSurfaceStyle("unknown")
         )
         try assertReplacement(
-            "\"surface_style\":\"translucent\",",
+            "\"surface_style\":\"dots\",",
             with: "",
             produces: .malformedData
         )
@@ -136,7 +136,40 @@ final class AlcoveLayoutBackupCodecTests: XCTestCase {
         let backup = try decode(retired)
 
         XCTAssertEqual(backup.global.backgroundStyle, .lowTransparency)
-        XCTAssertEqual(backup.global.spacing, .large)
+        XCTAssertEqual(backup.global.spacing, .maximum)
+    }
+
+    func testDecodeMigratesRetiredV2SurfaceStyleAndRainbowTints() throws {
+        let surfaceCases: [(String, PortalSurfaceStyle)] = [
+            ("translucent", .frosted),
+            ("specular", .frosted),
+            ("paper", .dots),
+            ("grain", .dots),
+        ]
+        for (legacyStyle, expectedStyle) in surfaceCases {
+            let json = validJSON.replacingOccurrences(
+                of: "\"surface_style\":\"dots\"",
+                with: "\"surface_style\":\"\(legacyStyle)\""
+            )
+            XCTAssertEqual(try decode(json).global.surfaceStyle, expectedStyle)
+        }
+
+        let tintCases: [(String, PortalTint)] = [
+            ("red", .clay),
+            ("orange", .clay),
+            ("yellow", .sand),
+            ("green", .sage),
+            ("blue", .slate),
+            ("indigo", .mist),
+            ("purple", .mist),
+        ]
+        for (legacyTint, expectedTint) in tintCases {
+            let json = validJSON.replacingOccurrences(
+                of: "\"tint\":\"default\"",
+                with: "\"tint\":\"\(legacyTint)\""
+            )
+            XCTAssertEqual(try decode(json).portals.first?.tint, expectedTint)
+        }
     }
 
     func testDecodeRejectsInvalidPerPortalEnumValues() throws {
@@ -308,7 +341,7 @@ final class AlcoveLayoutBackupCodecTests: XCTestCase {
           "global":{
             "icon_size":64,
             "background_style":"standard",
-            "surface_style":"translucent",
+            "surface_style":"dots",
             "spacing":2,
             "corner_radius":4,
             "shadow_enabled":true

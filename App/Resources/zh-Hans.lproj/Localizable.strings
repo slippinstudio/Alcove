@@ -167,13 +167,11 @@
 "portal.sort.modification_date" = "修改时间";
 "portal.sort.creation_date" = "创建时间";
 "portal.tint.default" = "默认";
-"portal.tint.red" = "红色";
-"portal.tint.orange" = "橙色";
-"portal.tint.yellow" = "黄色";
-"portal.tint.green" = "绿色";
-"portal.tint.blue" = "蓝色";
-"portal.tint.indigo" = "靛蓝色";
-"portal.tint.purple" = "紫色";
+"portal.tint.sand" = "暖砂";
+"portal.tint.slate" = "雾蓝灰";
+"portal.tint.sage" = "鼠尾草";
+"portal.tint.mist" = "雾紫";
+"portal.tint.clay" = "陶土";
 "portal.remove.menu" = "删除面板…";
 "portal.remove.confirm.title" = "要删除此面板吗？";
 "portal.remove.confirm.detail" = "此操作只会从 Alcove 中移除面板，不会删除任何文件或文件夹。";
@@ -234,11 +232,8 @@
 
 /* Portal surface styles */
 "application.settings.surface_style" = "背景样式";
-"portal.surface.translucent" = "半透明";
-"portal.surface.matte" = "哑光";
-"portal.surface.smoke" = "烟色";
-"portal.surface.soft_tint" = "柔彩";
-"portal.surface.gradient" = "微渐层";
-"portal.surface.paper" = "纸感";
-"portal.surface.outline" = "透明轮廓";
+"portal.surface.dots" = "精密点阵";
+"portal.surface.liquid_glass" = "液态玻璃";
+"portal.surface.frosted" = "毛玻璃";
+"portal.surface.outline" = "纯线框";
 "application.settings.transparency.opaque_hint" = "此样式使用不透明背景；透明度档位会保留，切回半透明样式后恢复。";

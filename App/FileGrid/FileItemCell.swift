@@ -23,7 +23,7 @@ final class FileItemCell: NSCollectionViewItem, NSTextFieldDelegate {
     private var onOpen: (() -> Bool)?
     private var renameState: RenameState?
     private var fullName = ""
-    private var nameBackdropEnabled = false
+    private var nameTextShadowEnabled = false
     private var availableNameWidth = GridMetrics(iconSize: .medium).itemSize.width - 8
 
     private struct RenameState {
@@ -135,14 +135,14 @@ final class FileItemCell: NSCollectionViewItem, NSTextFieldDelegate {
         position: Int,
         itemCount: Int,
         opensDirectoryInPanel: Bool = false,
-        nameBackdropEnabled: Bool = false,
+        nameTextShadowEnabled: Bool = false,
         onOpen: @escaping () -> Bool
     ) {
         cancelRenaming()
         representedObject = item
         itemPosition = position
         self.itemCount = itemCount
-        self.nameBackdropEnabled = nameBackdropEnabled
+        self.nameTextShadowEnabled = nameTextShadowEnabled
         self.onOpen = onOpen
         iconWidthConstraint?.constant = metrics.iconSize.rawValue
         iconHeightConstraint?.constant = metrics.iconSize.rawValue
@@ -184,8 +184,8 @@ final class FileItemCell: NSCollectionViewItem, NSTextFieldDelegate {
         ])
     }
 
-    func updateNameBackdropEnabled(_ enabled: Bool) {
-        nameBackdropEnabled = enabled
+    func updateNameTextShadowEnabled(_ enabled: Bool) {
+        nameTextShadowEnabled = enabled
         updateSelectionAppearance()
     }
 
@@ -273,9 +273,24 @@ final class FileItemCell: NSCollectionViewItem, NSTextFieldDelegate {
                 : nil
             labelSelectionView.layer?.backgroundColor = highlighted
                 ? NSColor.selectedContentBackgroundColor.cgColor
-                : (nameBackdropEnabled ? NSColor.windowBackgroundColor : NSColor.clear).cgColor
+                : NSColor.clear.cgColor
             nameLabel.textColor = highlighted ? .white : .labelColor
             trailingNameLabel.textColor = nameLabel.textColor
+            let textShadow: NSShadow?
+            if !highlighted && nameTextShadowEnabled {
+                let isDark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                let shadow = NSShadow()
+                shadow.shadowOffset = NSSize(width: 0, height: -1)
+                shadow.shadowBlurRadius = isDark ? 3 : 2
+                shadow.shadowColor = isDark
+                    ? NSColor.black.withAlphaComponent(0.65)
+                    : NSColor.white.withAlphaComponent(0.75)
+                textShadow = shadow
+            } else {
+                textShadow = nil
+            }
+            nameLabel.shadow = textShadow
+            trailingNameLabel.shadow = textShadow
         }
     }
 

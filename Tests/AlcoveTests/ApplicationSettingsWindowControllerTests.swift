@@ -116,12 +116,12 @@ final class ApplicationSettingsWindowControllerTests: XCTestCase {
 
         XCTAssertEqual(controller.portalAppearance, .defaults)
         XCTAssertEqual(controller.portalAppearance.iconSize, .medium)
-        XCTAssertEqual(controller.portalAppearance.backgroundStyle, .lowTransparency)
+        XCTAssertEqual(controller.portalAppearance.backgroundStyle, .highTransparency)
         XCTAssertEqual(controller.portalAppearance.cornerRadius, .medium)
-        XCTAssertEqual(controller.portalAppearance.spacing, .small)
+        XCTAssertEqual(controller.portalAppearance.spacing, .medium)
         XCTAssertFalse(controller.portalAppearance.shadowEnabled)
         XCTAssertEqual(PortalCornerRadius.allCases.map(\.points), [0, 8, 14, 20, 24])
-        XCTAssertEqual(PortalSpacing.selectableCases.map(\.points), [2, 4, 6, 8])
+        XCTAssertEqual(PortalSpacing.selectableCases.map(\.points), [2, 4, 6, 8, 10])
         XCTAssertEqual(PortalBackgroundStyle.selectableCases, [
             .highestTransparency,
             .maximumTransparency,
@@ -138,16 +138,16 @@ final class ApplicationSettingsWindowControllerTests: XCTestCase {
         controller.setPortalCornerRadius(.small)
         controller.setPortalSpacing(.large)
         controller.setPortalIconSize(.large)
-        controller.setPortalBackgroundStyle(.highTransparency)
-        controller.setPortalSurfaceStyle(.paper)
+        controller.setPortalBackgroundStyle(.standard)
+        controller.setPortalSurfaceStyle(.frosted)
         controller.setPortalShadowEnabled(true)
         controller.setPortalShadowEnabled(true)
 
         XCTAssertEqual(changes.count, 6)
         let restored = ApplicationPreferencesController(userDefaults: defaults)
         XCTAssertEqual(restored.portalAppearance.iconSize, .large)
-        XCTAssertEqual(restored.portalAppearance.backgroundStyle, .highTransparency)
-        XCTAssertEqual(restored.portalAppearance.surfaceStyle, .paper)
+        XCTAssertEqual(restored.portalAppearance.backgroundStyle, .standard)
+        XCTAssertEqual(restored.portalAppearance.surfaceStyle, .frosted)
         XCTAssertEqual(restored.portalAppearance.cornerRadius, .small)
         XCTAssertEqual(restored.portalAppearance.spacing, .large)
         XCTAssertTrue(restored.portalAppearance.shadowEnabled)
@@ -164,10 +164,10 @@ final class ApplicationSettingsWindowControllerTests: XCTestCase {
         XCTAssertFalse(controller.setPortalSpacing(.large))
         XCTAssertFalse(controller.setPortalSurfaceStyle(.outline))
 
-        XCTAssertEqual(controller.portalAppearance.spacing, .small)
+        XCTAssertEqual(controller.portalAppearance.spacing, .medium)
         let restored = ApplicationPreferencesController(userDefaults: defaults)
-        XCTAssertEqual(restored.portalAppearance.spacing, .small)
-        XCTAssertEqual(restored.portalAppearance.surfaceStyle, .translucent)
+        XCTAssertEqual(restored.portalAppearance.spacing, .medium)
+        XCTAssertEqual(restored.portalAppearance.surfaceStyle, .liquidGlass)
     }
 
     @MainActor
@@ -176,19 +176,25 @@ final class ApplicationSettingsWindowControllerTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         defaults.set("minimum_transparency", forKey: "portalAppearance.backgroundStyle")
+        defaults.set("paper", forKey: "portalAppearance.surfaceStyle")
         defaults.set(PortalSpacing.maximum.rawValue, forKey: "portalAppearance.spacing")
 
         let controller = ApplicationPreferencesController(userDefaults: defaults)
 
         XCTAssertEqual(controller.portalAppearance.backgroundStyle, .lowTransparency)
-        XCTAssertEqual(controller.portalAppearance.spacing, .large)
+        XCTAssertEqual(controller.portalAppearance.surfaceStyle, .dots)
+        XCTAssertEqual(controller.portalAppearance.spacing, .maximum)
         XCTAssertEqual(
             defaults.string(forKey: "portalAppearance.backgroundStyle"),
             PortalBackgroundStyle.lowTransparency.rawValue
         )
         XCTAssertEqual(
+            defaults.string(forKey: "portalAppearance.surfaceStyle"),
+            PortalSurfaceStyle.dots.rawValue
+        )
+        XCTAssertEqual(
             defaults.integer(forKey: "portalAppearance.spacing"),
-            PortalSpacing.large.rawValue
+            PortalSpacing.maximum.rawValue
         )
     }
 
@@ -206,13 +212,13 @@ final class ApplicationSettingsWindowControllerTests: XCTestCase {
         let imported = PortalAppearancePreferences(
             iconSize: .large,
             backgroundStyle: .minimumTransparency,
-            surfaceStyle: .smoke,
+            surfaceStyle: .dots,
             cornerRadius: .small,
             spacing: .maximum,
             shadowEnabled: false
         )
         XCTAssertEqual(imported.backgroundStyle, .lowTransparency)
-        XCTAssertEqual(imported.spacing, .large)
+        XCTAssertEqual(imported.spacing, .maximum)
 
         controller.replacePortalAppearanceFromImport(imported)
 
@@ -254,7 +260,7 @@ final class ApplicationSettingsWindowControllerTests: XCTestCase {
             $0.identifier?.rawValue == "application-settings.transparency"
         })
         XCTAssertEqual(radius.numberOfTickMarks, 5)
-        XCTAssertEqual(spacing.numberOfTickMarks, 4)
+        XCTAssertEqual(spacing.numberOfTickMarks, 5)
         XCTAssertTrue(radius.allowsTickMarkValuesOnly)
         XCTAssertTrue(spacing.allowsTickMarkValuesOnly)
         XCTAssertEqual(contentSize.numberOfTickMarks, 3)
@@ -262,9 +268,9 @@ final class ApplicationSettingsWindowControllerTests: XCTestCase {
         XCTAssertTrue(contentSize.allowsTickMarkValuesOnly)
         XCTAssertTrue(transparency.allowsTickMarkValuesOnly)
         XCTAssertEqual(radius.neutralValue, Double(PortalCornerRadius.medium.rawValue))
-        XCTAssertEqual(spacing.neutralValue, Double(PortalSpacing.small.rawValue))
+        XCTAssertEqual(spacing.neutralValue, Double(PortalSpacing.medium.rawValue))
         XCTAssertEqual(contentSize.neutralValue, 1)
-        XCTAssertEqual(transparency.neutralValue, 4)
+        XCTAssertEqual(transparency.neutralValue, 2)
         XCTAssertEqual(radius.tintProminence, .secondary)
         XCTAssertEqual(spacing.tintProminence, .secondary)
         XCTAssertEqual(contentSize.tintProminence, .secondary)
@@ -275,7 +281,7 @@ final class ApplicationSettingsWindowControllerTests: XCTestCase {
             })
         XCTAssertEqual(
             surfacePicker.itemArray.compactMap { $0.representedObject as? String },
-            PortalSurfaceStyle.allCases.map(\.rawValue)
+            ["liquid_glass", "frosted", "dots", "outline"]
         )
         for style in PortalSurfaceStyle.allCases {
             surfacePicker.selectItem(withTitle: style.title)
@@ -283,9 +289,15 @@ final class ApplicationSettingsWindowControllerTests: XCTestCase {
             XCTAssertEqual(preferences.portalAppearance.surfaceStyle, style)
             XCTAssertEqual(transparency.isEnabled, style.supportsTransparency)
         }
-        XCTAssertEqual(preferences.portalAppearance.backgroundStyle, .lowTransparency)
+        let shadowSwitch = try XCTUnwrap(descendants(of: controller.settingsViewController.view)
+            .compactMap { $0 as? NSSwitch }.first {
+                $0.identifier?.rawValue == "application-settings.shadow"
+            })
+        XCTAssertEqual(shadowSwitch.controlSize, .small)
+        XCTAssertEqual(shadowSwitch.state, .off)
+        XCTAssertEqual(preferences.portalAppearance.backgroundStyle, .highTransparency)
         preferences.onPortalAppearanceChanged = { _ in false }
-        surfacePicker.selectItem(withTitle: PortalSurfaceStyle.paper.title)
+        surfacePicker.selectItem(withTitle: PortalSurfaceStyle.frosted.title)
         surfacePicker.sendAction(try XCTUnwrap(surfacePicker.action), to: surfacePicker.target)
         XCTAssertEqual(surfacePicker.titleOfSelectedItem, PortalSurfaceStyle.outline.title)
         XCTAssertTrue(transparency.isEnabled)

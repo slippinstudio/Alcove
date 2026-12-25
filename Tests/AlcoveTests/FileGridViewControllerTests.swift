@@ -608,9 +608,9 @@ final class FileGridViewControllerTests: XCTestCase {
     }
 
     @MainActor
-    func testOutlineNameBackingPreservesSelectionAndIsClearedOnReuse() throws {
+    func testWireframeNameShadowPreservesSelectionAndIsClearedOnReuse() throws {
         let controller = FileGridViewController()
-        controller.updateNameBackdropEnabled(true)
+        controller.updateNameTextShadowEnabled(true)
         controller.loadView()
         controller.setItems(makeItems(count: 1))
         let scrollView = try XCTUnwrap(controller.view as? NSScrollView)
@@ -619,30 +619,34 @@ final class FileGridViewControllerTests: XCTestCase {
             collection,
             itemForRepresentedObjectAt: IndexPath(item: 0, section: 0)
         ) as? FileItemCell)
-        XCTAssertEqual(try XCTUnwrap(cell.labelSelectionView.layer?.backgroundColor).alpha, 1)
+        XCTAssertEqual(try XCTUnwrap(cell.labelSelectionView.layer?.backgroundColor).alpha, 0)
+        XCTAssertNotNil(cell.nameLabel.shadow)
         cell.isSelected = true
         XCTAssertEqual(cell.nameLabel.textColor, .white)
-        cell.updateNameBackdropEnabled(false)
+        XCTAssertNil(cell.nameLabel.shadow)
+        cell.updateNameTextShadowEnabled(false)
         XCTAssertEqual(try XCTUnwrap(cell.labelSelectionView.layer?.backgroundColor).alpha, 1)
         cell.isSelected = false
         XCTAssertEqual(try XCTUnwrap(cell.labelSelectionView.layer?.backgroundColor).alpha, 0)
+        XCTAssertNil(cell.nameLabel.shadow)
         cell.configure(
             with: controller.item(at: 0),
             metrics: GridMetrics(iconSize: .medium),
             position: 1,
             itemCount: 1,
-            nameBackdropEnabled: true,
-            onOpen: { true }
-        )
-        XCTAssertEqual(try XCTUnwrap(cell.labelSelectionView.layer?.backgroundColor).alpha, 1)
-        cell.configure(
-            with: controller.item(at: 0),
-            metrics: GridMetrics(iconSize: .medium),
-            position: 1,
-            itemCount: 1,
+            nameTextShadowEnabled: true,
             onOpen: { true }
         )
         XCTAssertEqual(try XCTUnwrap(cell.labelSelectionView.layer?.backgroundColor).alpha, 0)
+        XCTAssertNotNil(cell.nameLabel.shadow)
+        cell.configure(
+            with: controller.item(at: 0),
+            metrics: GridMetrics(iconSize: .medium),
+            position: 1,
+            itemCount: 1,
+            onOpen: { true }
+        )
+        XCTAssertNil(cell.nameLabel.shadow)
     }
 
     @MainActor

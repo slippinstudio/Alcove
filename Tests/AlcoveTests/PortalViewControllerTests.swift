@@ -139,6 +139,10 @@ final class PortalViewControllerTests: XCTestCase {
                 .first
         )
 
+        var dots = PortalAppearancePreferences.defaults
+        dots.backgroundStyle = .lowTransparency
+        dots.surfaceStyle = .dots
+        controller.updateAppearance(dots)
         portal.updateBackgroundStyle(.lowTransparency)
         controller.updatePortal(portal)
 
@@ -151,7 +155,7 @@ final class PortalViewControllerTests: XCTestCase {
         )
         XCTAssertEqual(
             raster.color(x: raster.width / 2, y: raster.height / 2).alphaComponent,
-            0.72,
+            1.0,
             accuracy: 0.001
         )
         XCTAssertEqual(controller.presentationState, .items(1))
@@ -315,8 +319,8 @@ final class PortalViewControllerTests: XCTestCase {
     }
 
     @MainActor
-    func testOutlineSurfaceHidesBottomReadabilityBackingOnEmptyPortal() throws {
-        var portal = try Portal(
+    func testOutlineSurfaceUsesPureWireframeDividersWithoutSolidBackingViews() throws {
+        let portal = try Portal(
             frame: CGRect(x: 0, y: 0, width: 344, height: 180),
             display: testDisplay
         )
@@ -333,15 +337,20 @@ final class PortalViewControllerTests: XCTestCase {
         let backings = descendants(of: controller.view).filter {
             String(describing: type(of: $0)) == "PortalReadabilityBackingView"
         }
-        XCTAssertEqual(backings.count, 2)
-        XCTAssertFalse(backings[0].isHidden)
-        XCTAssertTrue(backings[1].isHidden)
+        XCTAssertTrue(backings.isEmpty)
+        XCTAssertEqual(controller.topSeparator.boxType, .custom)
+        XCTAssertEqual(controller.bottomSeparator.boxType, .custom)
+        controller.view.frame = NSRect(x: 0, y: 0, width: 344, height: 180)
+        controller.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(controller.topSeparator.frame.height, 1, accuracy: 0.001)
+        XCTAssertEqual(controller.bottomSeparator.frame.height, 1, accuracy: 0.001)
 
-        _ = try portal.appendTab(folderURL: URL(fileURLWithPath: "/tmp/outline-folder"))
-        controller.updatePortal(portal)
+        var dots = PortalAppearancePreferences.defaults
+        dots.surfaceStyle = .dots
+        controller.updateAppearance(dots)
 
-        XCTAssertFalse(backings[0].isHidden)
-        XCTAssertFalse(backings[1].isHidden)
+        XCTAssertEqual(controller.topSeparator.boxType, .separator)
+        XCTAssertEqual(controller.bottomSeparator.boxType, .separator)
     }
 }
 

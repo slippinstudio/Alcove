@@ -19,7 +19,7 @@ struct AlcoveLayoutBackupGlobal: Equatable, Sendable {
     init(
         iconSize: IconSize,
         backgroundStyle: PortalBackgroundStyle,
-        surfaceStyle: PortalSurfaceStyle = .translucent,
+        surfaceStyle: PortalSurfaceStyle = .liquidGlass,
         spacing: PortalSpacing,
         cornerRadius: PortalCornerRadius,
         shadowEnabled: Bool
@@ -218,7 +218,7 @@ private struct LayoutBackupGlobalDTO: Codable {
         guard let backgroundStyle = PortalBackgroundStyle(rawValue: backgroundStyle) else {
             throw AlcoveLayoutBackupError.invalidBackgroundStyle(self.backgroundStyle)
         }
-        guard let surfaceStyle = PortalSurfaceStyle(rawValue: surfaceStyle) else {
+        guard let surfaceStyle = PortalSurfaceStyle.fromPersistedRawValue(surfaceStyle) else {
             throw AlcoveLayoutBackupError.invalidSurfaceStyle(self.surfaceStyle)
         }
         guard let spacing = PortalSpacing(rawValue: spacing) else {
@@ -284,7 +284,7 @@ private struct LayoutBackupPortalDTO: Codable {
         guard let sortOrder = PortalSortOrder(rawValue: sortOrder) else {
             throw AlcoveLayoutBackupError.invalidSortOrder(self.sortOrder)
         }
-        guard let tint = PortalTint(rawValue: tint) else {
+        guard let tint = PortalTint.fromPersistedRawValue(tint) else {
             throw AlcoveLayoutBackupError.invalidTint(self.tint)
         }
         let anchor = try normalizedAnchor.domainValue()

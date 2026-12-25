@@ -64,7 +64,7 @@ struct PortalV11DTO: Codable, Equatable {
         guard let sortOrder = PortalSortOrder(rawValue: sortOrder) else {
             throw PortalStoreMappingError.invalidSortOrder(self.sortOrder)
         }
-        guard let tint = PortalTint(rawValue: tint) else {
+        guard let tint = PortalTint.fromPersistedRawValue(self.tint) else {
             throw PortalStoreMappingError.invalidTint(self.tint)
         }
         let gridCapacity: GridCapacity

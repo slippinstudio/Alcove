@@ -9,29 +9,6 @@ private func portalLocalizedFormat(_ key: String, _ arguments: CVarArg...) -> St
     )
 }
 
-@MainActor
-private final class PortalReadabilityBackingView: NSView {
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        isHidden = true
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { nil }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
 private final class PortalStateLabel: NSTextField {
     init() {
         super.init(frame: .zero)
@@ -155,9 +132,6 @@ final class PortalViewController: NSViewController {
     private let portalMaterialView: PortalChromeMaterialView
     private let gridViewController: FileGridViewController
     private let pathBarView = FolderPathBarView()
-    private let topReadabilityBacking = PortalReadabilityBackingView()
-    private let bottomReadabilityBacking = PortalReadabilityBackingView()
-    private var usesReadabilityBacking = false
     private(set) var topSeparator = NSBox()
     private(set) var bottomSeparator = NSBox()
     private let stateLabel = PortalStateLabel()
@@ -278,11 +252,11 @@ final class PortalViewController: NSViewController {
         gridView.translatesAutoresizingMaskIntoConstraints = false
         rootView.addSubview(gridView)
 
+        portalMaterialView.setAppearanceStateHandler { [weak self] in
+            self?.applyWireframeChrome()
+        }
         pathBarView.translatesAutoresizingMaskIntoConstraints = false
         rootView.addSubview(pathBarView)
-
-        installReadabilityBacking(topReadabilityBacking, behind: tabBarView, in: rootView)
-        installReadabilityBacking(bottomReadabilityBacking, behind: pathBarView, in: rootView)
 
         configureSeparator(topSeparator, identifier: "portal.top-separator")
         configureSeparator(bottomSeparator, identifier: "portal.bottom-separator")
@@ -383,6 +357,8 @@ final class PortalViewController: NSViewController {
         separator.boxType = .separator
         separator.identifier = NSUserInterfaceItemIdentifier(identifier)
         separator.translatesAutoresizingMaskIntoConstraints = false
+        // Explicit height keeps custom wireframe dividers visible instead of collapsing to 0pt.
+        separator.heightAnchor.constraint(equalToConstant: 1).isActive = true
     }
 
     func showResizeCapacityPreview(_ preview: GridCapacityPreview) {
@@ -487,28 +463,42 @@ final class PortalViewController: NSViewController {
         portalMaterialView.updateBackgroundStyle(appearance.backgroundStyle)
         portalMaterialView.updateSurfaceStyle(appearance.surfaceStyle)
         portalMaterialView.updateCornerRadius(appearance.cornerRadius.points)
-        // Local text backings and content share the surface's rounded silhouette.
         portalContentView.layer?.cornerRadius = appearance.cornerRadius.points
-        usesReadabilityBacking = appearance.surfaceStyle == .outline
-        updateReadabilityBackingVisibility()
-        stateLabel.drawsBackground = usesReadabilityBacking
-        stateLabel.backgroundColor = .windowBackgroundColor
-        gridViewController.updateNameBackdropEnabled(usesReadabilityBacking)
+        applyWireframeChrome()
     }
 
-    private func installReadabilityBacking(
-        _ backing: NSView,
-        behind control: NSView,
-        in root: NSView
-    ) {
-        backing.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(backing, positioned: .below, relativeTo: control)
-        NSLayoutConstraint.activate([
-            backing.leadingAnchor.constraint(equalTo: control.leadingAnchor, constant: 4),
-            backing.trailingAnchor.constraint(equalTo: control.trailingAnchor, constant: -4),
-            backing.topAnchor.constraint(equalTo: control.topAnchor, constant: 2),
-            backing.bottomAnchor.constraint(equalTo: control.bottomAnchor, constant: -2),
-        ])
+    private func applyWireframeChrome() {
+        let isWireframe = portalMaterialView.isWireframeActive
+        let wireframeColor = portalMaterialView.currentWireframeColor
+        let dividerAlpha = min(1, 0.16 + portalMaterialView.currentOpacity * 0.28)
+        let strokeColor = wireframeColor.withAlphaComponent(min(1, 0.28 + portalMaterialView.currentOpacity * 0.40))
+        if isWireframe {
+            topSeparator.boxType = .custom
+            topSeparator.borderWidth = 0
+            topSeparator.fillColor = wireframeColor.withAlphaComponent(dividerAlpha)
+            bottomSeparator.boxType = .custom
+            bottomSeparator.borderWidth = 0
+            bottomSeparator.fillColor = wireframeColor.withAlphaComponent(dividerAlpha)
+        } else {
+            topSeparator.boxType = .separator
+            bottomSeparator.boxType = .separator
+        }
+        stateLabel.drawsBackground = false
+        if isWireframe {
+            let isDark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let shadow = NSShadow()
+            shadow.shadowOffset = NSSize(width: 0, height: -1)
+            shadow.shadowBlurRadius = isDark ? 3 : 2
+            shadow.shadowColor = isDark
+                ? NSColor.black.withAlphaComponent(0.65)
+                : NSColor.white.withAlphaComponent(0.75)
+            stateLabel.shadow = shadow
+        } else {
+            stateLabel.shadow = nil
+        }
+        tabBarView.updateWireframeStyle(enabled: isWireframe, strokeColor: strokeColor)
+        pathBarView.updateWireframeStyle(isWireframe)
+        gridViewController.updateNameTextShadowEnabled(isWireframe)
     }
 
     func stopObservation() {
@@ -877,12 +867,6 @@ final class PortalViewController: NSViewController {
             navigationStates[$0]?.backStack.isEmpty == false
         } ?? false
         tabBarView.updateNavigation(canGoBack: canGoBack)
-        updateReadabilityBackingVisibility()
-    }
-
-    private func updateReadabilityBackingVisibility() {
-        topReadabilityBacking.isHidden = !usesReadabilityBacking
-        bottomReadabilityBacking.isHidden = !(usesReadabilityBacking && currentFolderURL != nil)
     }
 
     private func reloadIfPresentingDirectory() {

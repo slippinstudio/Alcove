@@ -30,7 +30,7 @@ final class PortalStoreTests: XCTestCase {
             portal.updateGridCapacity(try GridCapacity(columns: 5, rows: 2))
             portal.updatePinned(true)
             portal.updateSortOrder(.creationDate)
-            portal.updateTint(.indigo)
+            portal.updateTint(.sage)
             try await store.save([portal])
             let restored = try await store.load()
             XCTAssertEqual(restored, [portal])
@@ -38,7 +38,7 @@ final class PortalStoreTests: XCTestCase {
             let json = try String(contentsOf: storeURL, encoding: .utf8)
             XCTAssertTrue(json.contains("\"version\" : 12"))
             XCTAssertTrue(json.contains("\"sort_order\" : \"creation_date\""))
-            XCTAssertTrue(json.contains("\"tint\" : \"indigo\""))
+            XCTAssertTrue(json.contains("\"tint\" : \"sage\""))
             XCTAssertTrue(json.contains("\"is_pinned\" : true"))
             XCTAssertFalse(json.contains("icon_layout_mode"))
             XCTAssertFalse(json.contains("text_size"))
@@ -55,6 +55,28 @@ final class PortalStoreTests: XCTestCase {
             XCTAssertTrue(json.contains("\"preferred_size\""))
             XCTAssertTrue(json.contains("\"normalized_anchor\""))
             XCTAssertTrue(json.hasSuffix("\n"))
+        }
+    }
+
+    func testLoadMigratesRetiredRainbowTintsInV12Store() async throws {
+        try await withStoreDirectory { directory in
+            let storeURL = directory.appendingPathComponent("portals.json")
+            let store = PortalStore(url: storeURL)
+            var portal = try makePortal(path: "/tmp/first", x: 10)
+            portal.updateTint(.default)
+            try await store.save([portal])
+
+            let original = try String(contentsOf: storeURL, encoding: .utf8)
+            let legacy = original.replacingOccurrences(
+                of: "\"tint\" : \"default\"",
+                with: "\"tint\" : \"blue\""
+            )
+            XCTAssertNotEqual(legacy, original)
+            try Data(legacy.utf8).write(to: storeURL)
+
+            let loaded = try await store.load()
+            XCTAssertEqual(loaded.count, 1)
+            XCTAssertEqual(loaded[0].tint, .slate)
         }
     }
 

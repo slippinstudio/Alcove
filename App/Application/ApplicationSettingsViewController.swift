@@ -421,11 +421,14 @@ final class ApplicationSettingsViewController: NSViewController {
         let selectedIndex = values.firstIndex(
             of: preferencesController.portalAppearance.backgroundStyle
         ) ?? values.count - 1
+        let defaultIndex = values.firstIndex(
+            of: PortalAppearancePreferences.defaults.backgroundStyle
+        ) ?? 3
         let slider = discreteSlider(
             identifier: "application-settings.transparency",
             value: selectedIndex,
             maximum: values.count - 1,
-            neutralValue: values.count - 1,
+            neutralValue: defaultIndex,
             action: #selector(changeBackgroundStyle(_:))
         )
         slider.setAccessibilityLabel(NSLocalizedString(
@@ -514,6 +517,7 @@ final class ApplicationSettingsViewController: NSViewController {
     private func shadowSwitch() -> NSSwitch {
         let control = NSSwitch()
         control.identifier = NSUserInterfaceItemIdentifier("application-settings.shadow")
+        control.controlSize = .small
         control.state = preferencesController.portalAppearance.shadowEnabled ? .on : .off
         control.target = self
         control.action = #selector(changeShadow(_:))

@@ -42,6 +42,7 @@ final class PortalChromeMaterialView: NSView {
     private var observation: PortalMaterialObservation?
     private var observationGeneration: UInt64 = 0
     private var materialConstraints: [NSLayoutConstraint] = []
+    private var onAppearanceStateChanged: (() -> Void)?
 
     private(set) var materialPath: PortalChromeMaterialPath
     private(set) var materialView: NSView?
@@ -50,9 +51,9 @@ final class PortalChromeMaterialView: NSView {
 
     init(
         contentView: NSView,
-        backgroundStyle: PortalBackgroundStyle = .lowTransparency,
+        backgroundStyle: PortalBackgroundStyle = .highTransparency,
         portalTint: PortalTint = .default,
-        surfaceStyle: PortalSurfaceStyle = .translucent,
+        surfaceStyle: PortalSurfaceStyle = .liquidGlass,
         cornerRadius: CGFloat = 24,
         accessibilityProvider: @escaping AccessibilityProvider = {
             PortalAccessibilityOptions.current()
@@ -81,11 +82,29 @@ final class PortalChromeMaterialView: NSView {
         nil
     }
 
+    func setAppearanceStateHandler(_ handler: @escaping () -> Void) {
+        onAppearanceStateChanged = handler
+    }
+
+    var currentOpacity: CGFloat {
+        staticSurfaceAlpha
+    }
+
+    var currentWireframeColor: NSColor {
+        let color = portalTint.wireframeColor(forDarkAppearance: isDarkAppearance)
+        return NSColor(srgbRed: color.red, green: color.green, blue: color.blue, alpha: 1)
+    }
+
+    var isWireframeActive: Bool {
+        materialPath == .styled && surfaceStyle == .outline
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         applyContrastStyle()
         applySurfaceStyle()
         (materialView as? PortalOpaqueChromeView)?.needsDisplay = true
+        onAppearanceStateChanged?()
     }
 
     func rebuildMaterial() {
@@ -110,17 +129,22 @@ final class PortalChromeMaterialView: NSView {
         rebuildCount += 1
         applyContrastStyle()
         applySurfaceStyle()
+        onAppearanceStateChanged?()
     }
 
     func updateBackgroundStyle(_ backgroundStyle: PortalBackgroundStyle) {
         self.backgroundStyle = backgroundStyle
+        applyContrastStyle()
         applySurfaceStyle()
+        onAppearanceStateChanged?()
     }
 
     func updatePortalTint(_ portalTint: PortalTint) {
         guard self.portalTint != portalTint else { return }
         self.portalTint = portalTint
+        applyContrastStyle()
         applySurfaceStyle()
+        onAppearanceStateChanged?()
     }
 
     func updateSurfaceStyle(_ surfaceStyle: PortalSurfaceStyle) {
@@ -128,6 +152,7 @@ final class PortalChromeMaterialView: NSView {
         self.surfaceStyle = surfaceStyle
         applyContrastStyle()
         applySurfaceStyle()
+        onAppearanceStateChanged?()
     }
 
     func updateCornerRadius(_ cornerRadius: CGFloat) {
@@ -135,6 +160,7 @@ final class PortalChromeMaterialView: NSView {
         surfaceCornerRadius = cornerRadius
         layer?.cornerRadius = cornerRadius
         materialView?.layer?.cornerRadius = cornerRadius
+        applySurfaceStyle()
     }
 
     func startObserving() {
@@ -194,74 +220,39 @@ final class PortalChromeMaterialView: NSView {
     private func applyContrastStyle() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = NSColor.clear.cgColor
-            layer?.borderWidth = accessibility.increaseContrast ? 2 : (surfaceStyle == .outline ? 1 : 0)
-            layer?.borderColor = accessibility.increaseContrast
-                ? NSColor.separatorColor.cgColor
-                : (surfaceStyle == .outline ? NSColor.labelColor.withAlphaComponent(0.35).cgColor : nil)
+            if accessibility.increaseContrast {
+                layer?.borderWidth = 2
+                layer?.borderColor = NSColor.separatorColor.cgColor
+            } else if isWireframeActive {
+                layer?.borderWidth = 1
+                let alpha = min(1, 0.32 + staticSurfaceAlpha * 0.55)
+                layer?.borderColor = currentWireframeColor.withAlphaComponent(alpha).cgColor
+            } else if materialPath == .styled && surfaceStyle == .liquidGlass {
+                layer?.borderWidth = 0.5
+                layer?.borderColor = isDarkAppearance
+                    ? NSColor.white.withAlphaComponent(0.18).cgColor
+                    : NSColor.black.withAlphaComponent(0.10).cgColor
+            } else {
+                layer?.borderWidth = 1
+                layer?.borderColor = isDarkAppearance
+                    ? NSColor.white.withAlphaComponent(0.12).cgColor
+                    : NSColor.black.withAlphaComponent(0.09).cgColor
+            }
         }
     }
 
     private func applySurfaceStyle() {
         guard materialPath == .styled,
               let material = materialView as? PortalStaticSurfaceView else { return }
-        let color: NSColor
-        let alpha: CGFloat
-        switch surfaceStyle {
-        case .translucent:
-            color = staticSurfaceColor
-            alpha = staticSurfaceAlpha
-        case .matte, .gradient, .paper:
-            color = tintedMatteColor
-            alpha = 1
-        case .smoke:
-            color = tintedMatteColor
-            alpha = 0.85 + (staticSurfaceAlpha - 0.32) * 0.25
-        case .softTint:
-            let tint = portalTint == .default
-                ? NSColor(srgbRed: 0.45, green: 0.56, blue: 0.49, alpha: 1)
-                : surfaceTintColor
-            color = matteColor.blended(withFraction: isDarkAppearance ? 0.24 : 0.18, of: tint) ?? matteColor
-            alpha = 1
-        case .outline:
-            color = staticSurfaceColor
-            alpha = 0.10 + (staticSurfaceAlpha - 0.32) * 0.25
-        }
         material.configure(
-            color: color.withAlphaComponent(alpha),
+            color: surfaceBaseColor.withAlphaComponent(staticSurfaceAlpha),
             style: surfaceStyle,
-            isDark: isDarkAppearance
+            isDark: isDarkAppearance,
+            cornerRadius: surfaceCornerRadius
         )
     }
 
-    private var matteColor: NSColor {
-        isDarkAppearance
-            ? NSColor(srgbRed: 0.105, green: 0.115, blue: 0.13, alpha: 1)
-            : NSColor(srgbRed: 0.955, green: 0.95, blue: 0.935, alpha: 1)
-    }
-
-    private var tintedMatteColor: NSColor {
-        guard portalTint != .default else { return matteColor }
-        return matteColor.blended(withFraction: 0.08, of: surfaceTintColor) ?? matteColor
-    }
-
-    private var staticSurfaceColor: NSColor {
-        let neutral = isDarkAppearance ? NSColor.black : NSColor.white
-        guard portalTint != .default else { return neutral }
-        return neutral.blended(withFraction: 0.20, of: surfaceTintColor) ?? neutral
-    }
-
-    private var staticSurfaceAlpha: CGFloat {
-        switch backgroundStyle {
-        case .highestTransparency: 0.32
-        case .maximumTransparency: 0.42
-        case .highTransparency: 0.52
-        case .standard: 0.62
-        case .lowTransparency: 0.72
-        case .minimumTransparency: 0.72
-        }
-    }
-
-    private var surfaceTintColor: NSColor {
+    private var surfaceBaseColor: NSColor {
         let color = portalTint.resolvedColor(forDarkAppearance: isDarkAppearance)
         return NSColor(
             srgbRed: color.red,
@@ -269,6 +260,16 @@ final class PortalChromeMaterialView: NSView {
             blue: color.blue,
             alpha: 1
         )
+    }
+
+    private var staticSurfaceAlpha: CGFloat {
+        switch backgroundStyle {
+        case .highestTransparency: 0.32
+        case .maximumTransparency: 0.48
+        case .highTransparency: 0.64
+        case .standard: 0.82
+        case .lowTransparency, .minimumTransparency: 1.00
+        }
     }
 
     private var isDarkAppearance: Bool {
@@ -282,24 +283,24 @@ final class PortalChromeMaterialView: NSView {
 
 @MainActor
 private final class PortalStaticSurfaceView: NSView {
-    private var surfaceStyle: PortalSurfaceStyle = .translucent
+    private var surfaceStyle: PortalSurfaceStyle = .liquidGlass
     private var surfaceColor: NSColor = .clear
     private var isDark = false
+    private var surfaceCornerRadius: CGFloat = 24
 
-    // A shared small tile keeps the paper finish deterministic and independent of panel size.
-    private static let paperTexture = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { rect in
-        NSColor.clear.setFill()
-        rect.fill()
-        for y in 0..<64 {
-            for x in 0..<64 {
-                let value = (x * 73 + y * 151 + x * y * 17) % 101
-                if value < 18 {
-                    NSColor(white: value < 9 ? 0 : 1, alpha: 0.035).setFill()
-                    NSRect(x: x, y: y, width: 1, height: 1).fill()
-                }
-            }
+    private static let darkDotTexture = makeDotTexture(color: NSColor(white: 1, alpha: 0.085))
+    private static let lightDotTexture = makeDotTexture(
+        color: NSColor(srgbRed: 0.094, green: 0.094, blue: 0.11, alpha: 0.085)
+    )
+
+    private static func makeDotTexture(color: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+            NSColor.clear.setFill()
+            rect.fill()
+            color.setFill()
+            NSBezierPath(ovalIn: NSRect(x: 7.9, y: 7.9, width: 2.2, height: 2.2)).fill()
+            return true
         }
-        return true
     }
 
     override init(frame frameRect: NSRect) {
@@ -312,10 +313,16 @@ private final class PortalStaticSurfaceView: NSView {
         nil
     }
 
-    func configure(color: NSColor, style: PortalSurfaceStyle, isDark: Bool) {
+    func configure(
+        color: NSColor,
+        style: PortalSurfaceStyle,
+        isDark: Bool,
+        cornerRadius: CGFloat
+    ) {
         surfaceColor = color
         surfaceStyle = style
         self.isDark = isDark
+        surfaceCornerRadius = cornerRadius
         needsDisplay = true
     }
 
@@ -326,21 +333,111 @@ private final class PortalStaticSurfaceView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        // One drawing path owns the base and decoration, including replacement of old translucent pixels.
-        surfaceColor.setFill()
-        dirtyRect.fill(using: .copy)
         switch surfaceStyle {
-        case .gradient:
-            let highlight = surfaceColor.blended(withFraction: isDark ? 0.055 : 0.025, of: .white)
-                ?? surfaceColor
-            let shade = surfaceColor.blended(withFraction: 0.025, of: .black) ?? surfaceColor
-            NSGradient(starting: highlight, ending: shade)?.draw(in: bounds, angle: -90)
-        case .paper:
-            NSColor(patternImage: Self.paperTexture).setFill()
+        case .outline:
+            NSColor.clear.setFill()
+            dirtyRect.fill(using: .copy)
+        case .dots:
+            surfaceColor.setFill()
+            dirtyRect.fill(using: .copy)
+            drawTopSheen(fraction: 0.32, peakAlpha: 0.04)
+            let pattern = isDark ? Self.darkDotTexture : Self.lightDotTexture
+            NSColor(patternImage: pattern).setFill()
             dirtyRect.fill(using: .sourceOver)
-        default:
-            break
+        case .frosted:
+            surfaceColor.setFill()
+            dirtyRect.fill(using: .copy)
+            drawSoftVerticalGradient()
+        case .liquidGlass:
+            let glassAlpha = surfaceColor.alphaComponent * (isDark ? 0.62 : 0.58)
+            surfaceColor.withAlphaComponent(glassAlpha).setFill()
+            dirtyRect.fill(using: .copy)
+            drawTopSheen(fraction: 0.45, peakAlpha: isDark ? 0.14 : 0.48)
+            drawBottomSheen(fraction: 0.22, peakAlpha: isDark ? 0.06 : 0.18)
+            drawSpecularInnerRim()
         }
+    }
+
+    private func drawTopSheen(fraction: CGFloat, peakAlpha: CGFloat) {
+        guard bounds.height > 0 else { return }
+        let sheenHeight = bounds.height * fraction
+        let sheenRect = NSRect(
+            x: bounds.minX,
+            y: bounds.maxY - sheenHeight,
+            width: bounds.width,
+            height: sheenHeight
+        )
+        let start = NSColor(white: 1, alpha: peakAlpha)
+        let end = NSColor(white: 1, alpha: 0)
+        NSGradient(starting: start, ending: end)?.draw(in: sheenRect, angle: -90)
+    }
+
+    private func drawBottomSheen(fraction: CGFloat, peakAlpha: CGFloat) {
+        guard bounds.height > 0 else { return }
+        let sheenHeight = bounds.height * fraction
+        let sheenRect = NSRect(
+            x: bounds.minX,
+            y: bounds.minY,
+            width: bounds.width,
+            height: sheenHeight
+        )
+        let start = NSColor(white: 1, alpha: peakAlpha)
+        let end = NSColor(white: 1, alpha: 0)
+        NSGradient(starting: start, ending: end)?.draw(in: sheenRect, angle: 90)
+    }
+
+    private func drawSoftVerticalGradient() {
+        let start = NSColor(white: 1, alpha: isDark ? 0.05 : 0.22)
+        let mid = NSColor(white: 1, alpha: 0)
+        let end = NSColor(white: 0, alpha: isDark ? 0.06 : 0.03)
+        NSGradient(colorsAndLocations: (start, 0.0), (mid, 0.50), (end, 1.0))?
+            .draw(in: bounds, angle: -90)
+    }
+
+    private func drawSpecularInnerRim() {
+        guard let context = NSGraphicsContext.current?.cgContext,
+              bounds.width > 3,
+              bounds.height > 3 else {
+            return
+        }
+        let lineWidth: CGFloat = 1.25
+        let insetRect = bounds.insetBy(dx: lineWidth / 2, dy: lineWidth / 2)
+        let radius = max(0, surfaceCornerRadius - lineWidth / 2)
+        let path = CGPath(roundedRect: insetRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        context.saveGState()
+        context.addPath(path)
+        context.setLineWidth(lineWidth)
+        context.replacePathWithStrokedPath()
+        context.clip()
+
+        let colors: [CGColor]
+        let locations: [CGFloat] = [0.0, 0.42, 1.0]
+        if isDark {
+            colors = [
+                NSColor(white: 1, alpha: 0.42).cgColor,
+                NSColor(white: 1, alpha: 0.10).cgColor,
+                NSColor(white: 1, alpha: 0.12).cgColor,
+            ]
+        } else {
+            colors = [
+                NSColor(white: 1, alpha: 0.88).cgColor,
+                NSColor(white: 1, alpha: 0.30).cgColor,
+                NSColor(white: 1, alpha: 0.22).cgColor,
+            ]
+        }
+        if let gradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: colors as CFArray,
+            locations: locations
+        ) {
+            context.drawLinearGradient(
+                gradient,
+                start: CGPoint(x: bounds.midX, y: bounds.maxY),
+                end: CGPoint(x: bounds.midX, y: bounds.minY),
+                options: []
+            )
+        }
+        context.restoreGState()
     }
 }
 

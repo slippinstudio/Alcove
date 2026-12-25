@@ -29,11 +29,11 @@ final class PortalCoordinatorTests: XCTestCase {
         try await coordinator.restorePortals()
 
         XCTAssertEqual(coordinator.portalStates.map(\.id), portals.map(\.id))
-        XCTAssertTrue(coordinator.portalStates.allSatisfy { $0.backgroundStyle == .lowTransparency })
+        XCTAssertTrue(coordinator.portalStates.allSatisfy { $0.backgroundStyle == .highTransparency })
         XCTAssertEqual(factory.createdPortalIDs, portals.map(\.id))
         XCTAssertEqual(factory.createdPortals.map(\.backgroundStyle), [
-            .lowTransparency,
-            .lowTransparency,
+            .highTransparency,
+            .highTransparency,
         ])
         XCTAssertEqual(factory.windows.map(\.presentCount), [1, 1])
         XCTAssertTrue(factory.windows.allSatisfy { !$0.isForeground })
@@ -201,7 +201,7 @@ final class PortalCoordinatorTests: XCTestCase {
         XCTAssertEqual(imported.iconSize, .large)
         XCTAssertEqual(imported.backgroundStyle, .highTransparency)
         XCTAssertEqual(imported.sortOrder, .creationDate)
-        XCTAssertEqual(imported.tint, .purple)
+        XCTAssertEqual(imported.tint, .mist)
         XCTAssertTrue(imported.isPinned)
         XCTAssertEqual(imported.selectedTabID, imported.tabs[1].id)
         XCTAssertEqual(
@@ -213,8 +213,8 @@ final class PortalCoordinatorTests: XCTestCase {
         XCTAssertFalse(factory.windows[0].isForeground)
         XCTAssertEqual(factory.windows[1].presentCount, 1)
         XCTAssertFalse(factory.windows[1].isForeground)
-        XCTAssertEqual(factory.windows[1].updatedAppearances.last?.spacing, .large)
-        XCTAssertEqual(factory.windows[1].updatedAppearances.last?.surfaceStyle, .softTint)
+        XCTAssertEqual(factory.windows[1].updatedAppearances.last?.spacing, .maximum)
+        XCTAssertEqual(factory.windows[1].updatedAppearances.last?.surfaceStyle, .frosted)
     }
 
     @MainActor
@@ -296,7 +296,7 @@ final class PortalCoordinatorTests: XCTestCase {
         let appearance = PortalAppearancePreferences(
             iconSize: .medium,
             backgroundStyle: .lowTransparency,
-            surfaceStyle: .softTint,
+            surfaceStyle: .frosted,
             cornerRadius: .medium,
             spacing: .large,
             shadowEnabled: true
@@ -353,7 +353,7 @@ final class PortalCoordinatorTests: XCTestCase {
         let appearance = PortalAppearancePreferences(
             iconSize: .medium,
             backgroundStyle: .lowTransparency,
-            surfaceStyle: .softTint,
+            surfaceStyle: .frosted,
             cornerRadius: .medium,
             spacing: .medium,
             shadowEnabled: true
@@ -453,7 +453,7 @@ final class PortalCoordinatorTests: XCTestCase {
             global: AlcoveLayoutBackupGlobal(
                 iconSize: .large,
                 backgroundStyle: .highTransparency,
-                surfaceStyle: .softTint,
+                surfaceStyle: .frosted,
                 spacing: .maximum,
                 cornerRadius: .small,
                 shadowEnabled: false
@@ -462,7 +462,7 @@ final class PortalCoordinatorTests: XCTestCase {
                 AlcoveLayoutBackupPortal(
                     id: portalID,
                     sortOrder: .creationDate,
-                    tint: .purple,
+                    tint: .mist,
                     isPinned: true,
                     normalizedAnchor: try NormalizedAnchor(x: 0.25, y: 0.75),
                     size: CGSize(width: 1, height: 1),
