@@ -281,6 +281,22 @@ final class PortalChromeMaterialViewTests: XCTestCase {
     }
 
     @MainActor
+    func testLiquidGlassDrawsCollapsedBarWithLargeCornerRadiusWithoutCrashing() throws {
+        let surface = PortalChromeMaterialView(
+            contentView: NSView(),
+            backgroundStyle: .standard,
+            portalTint: .default,
+            surfaceStyle: .liquidGlass,
+            cornerRadius: PortalCornerRadius.maximum.points,
+            accessibilityProvider: { .standard },
+            notificationCenter: NotificationCenter()
+        )
+        surface.frame = NSRect(x: 0, y: 0, width: 320, height: PortalViewController.tabBarHeight)
+        surface.layoutSubtreeIfNeeded()
+        _ = try PortalSurfaceRaster.render(surface)
+    }
+
+    @MainActor
     func testEveryNonOutlineStyleRespondsToTransparency() throws {
         let surface = makeSurface()
         for style in PortalSurfaceStyle.allCases {

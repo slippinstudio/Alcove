@@ -7,9 +7,15 @@ final class PortalWindowController: NSWindowController, PortalWindowPresenting {
         (window as? PortalWindow)?.isUserPlacementInteractionActive ?? false
     }
 
+    var isCollapsed: Bool {
+        portalViewController.isCollapsed
+    }
+
     var presentedFrame: NSRect? { window?.frame }
 
     var onActivationRequested: (() -> Void)?
+    var onToggleCollapse: (() -> Void)?
+    var onExpandRequested: ((@escaping @MainActor (Bool) -> Void) -> Void)?
     var onUserPlacementCommit: ((NSRect) -> Void)?
     var onUserResizeCommit: ((NSRect, GridCapacity) -> Void)?
     var onUserPlacementInteractionCancelled: (() -> Void)?
@@ -66,8 +72,16 @@ final class PortalWindowController: NSWindowController, PortalWindowPresenting {
             contentViewController: portalViewController,
             dragRegionHeight: PortalViewController.tabBarHeight
         )
-        window.contentMinSize = PortalViewController.minimumContentSize(for: portal.iconLayout)
+        Self.applyMinimumSize(
+            for: portal.iconLayout,
+            isCollapsed: portal.isCollapsed,
+            to: window
+        )
+        if let initialFrame {
+            window.setFrame(initialFrame, display: false)
+        }
         window.setPinned(portal.isPinned)
+        window.setCollapsed(portal.isCollapsed)
         window.title = portal.selectedTab?.folderURL.lastPathComponent
             ?? NSLocalizedString("portal.empty.title", comment: "Empty portal window title")
         super.init(window: window)
@@ -75,6 +89,16 @@ final class PortalWindowController: NSWindowController, PortalWindowPresenting {
         window.delegate = self
         window.onActivationRequested = { [weak self] in
             self?.onActivationRequested?()
+        }
+        window.onToggleCollapse = { [weak self] in
+            self?.onToggleCollapse?()
+        }
+        portalViewController.onExpandRequested = { [weak self] completion in
+            guard let self, let onExpandRequested = self.onExpandRequested else {
+                completion(true)
+                return
+            }
+            onExpandRequested(completion)
         }
         window.onUserPlacementCommit = { [weak self] frame in
             self?.onUserPlacementCommit?(frame)
@@ -128,14 +152,41 @@ final class PortalWindowController: NSWindowController, PortalWindowPresenting {
         (window as? PortalWindow)?.setForeground(isForeground)
     }
 
+    func setCollapsed(_ isCollapsed: Bool) {
+        if isCollapsed {
+            pendingResizeCapacity = nil
+            portalViewController.hideResizeCapacityPreview()
+        }
+        portalViewController.setCollapsed(isCollapsed)
+        if let window {
+            Self.applyMinimumSize(for: iconLayout, isCollapsed: isCollapsed, to: window)
+        }
+        (window as? PortalWindow)?.setCollapsed(isCollapsed)
+    }
+
     func updatePortal(_ portal: Portal) {
         iconLayout = portal.iconLayout
         gridCapacity = portal.gridCapacity
         portalViewController.updatePortal(portal)
-        window?.contentMinSize = PortalViewController.minimumContentSize(for: portal.iconLayout)
+        if let window {
+            Self.applyMinimumSize(for: portal.iconLayout, isCollapsed: isCollapsed, to: window)
+        }
         (window as? PortalWindow)?.setPinned(portal.isPinned)
         window?.title = portal.selectedTab?.folderURL.lastPathComponent
             ?? NSLocalizedString("portal.empty.title", comment: "Empty portal window title")
+    }
+
+    private static func applyMinimumSize(
+        for iconLayout: PortalIconLayout,
+        isCollapsed: Bool,
+        to window: NSWindow
+    ) {
+        let minimumContent = PortalViewController.minimumContentSize(for: iconLayout)
+        let targetMinSize = isCollapsed
+            ? NSSize(width: minimumContent.width, height: PortalViewController.tabBarHeight)
+            : minimumContent
+        window.minSize = targetMinSize
+        window.contentMinSize = targetMinSize
     }
 
     func reloadSelectedFolder() {
@@ -164,11 +215,19 @@ final class PortalWindowController: NSWindowController, PortalWindowPresenting {
         portalWindow.isValidUserPlacement = isValidFrame
     }
 
-    func applySystemPlacement(frame: NSRect, animated: Bool) -> Bool {
+    func applySystemPlacement(
+        frame: NSRect,
+        animated: Bool,
+        useAnimationContext: Bool
+    ) -> Bool {
         guard let portalWindow = window as? PortalWindow else {
             return false
         }
-        return portalWindow.applySystemPlacement(frame: frame, animated: animated)
+        return portalWindow.applySystemPlacement(
+            frame: frame,
+            animated: animated,
+            useAnimationContext: useAnimationContext
+        )
     }
 }
 

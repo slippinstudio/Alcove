@@ -1,6 +1,8 @@
 import AppKit
 
 struct PortalWindowUserPlacementTracker {
+    static let dragActivationThreshold: CGFloat = 3
+
     private var initialPointer: NSPoint?
     private var initialFrame: NSRect?
     private var latestFrame: NSRect?
@@ -22,11 +24,14 @@ struct PortalWindowUserPlacementTracker {
             return nil
         }
 
+        let dx = pointer.x - initialPointer.x
+        let dy = pointer.y - initialPointer.y
+        if !receivedDragEvent, hypot(dx, dy) < Self.dragActivationThreshold {
+            return nil
+        }
+
         receivedDragEvent = true
-        let frame = initialFrame.offsetBy(
-            dx: pointer.x - initialPointer.x,
-            dy: pointer.y - initialPointer.y
-        )
+        let frame = initialFrame.offsetBy(dx: dx, dy: dy)
         latestFrame = frame
         return frame
     }
@@ -75,8 +80,10 @@ final class PortalWindow: NSWindow {
     private var appliedCornerRadius: CGFloat = PortalAppearancePreferences.defaults
         .cornerRadius.points
     private(set) var isPinned = false
+    private(set) var isCollapsed = false
 
     var onActivationRequested: (() -> Void)?
+    var onToggleCollapse: (() -> Void)?
     var onUserPlacementCommit: ((NSRect) -> Void)?
     var onUserResizeCommit: ((NSRect) -> Void)?
     var onUserPlacementInteractionCancelled: (() -> Void)?
@@ -158,6 +165,12 @@ final class PortalWindow: NSWindow {
             }
             orderFront(nil)
         }
+        if event.type == .leftMouseDown,
+           event.clickCount == 2,
+           isPortalHeaderBlankRegion(at: event.locationInWindow) {
+            onToggleCollapse?()
+            return
+        }
         guard event.type == .leftMouseDown, isPortalDragRegion(at: event.locationInWindow) else {
             super.sendEvent(event)
             return
@@ -184,14 +197,33 @@ final class PortalWindow: NSWindow {
         level = isForeground ? PortalWindowStrategy.foregroundLevel : inactiveLevel
     }
 
-    func applySystemPlacement(frame: NSRect, animated: Bool = false) -> Bool {
+    func applySystemPlacement(
+        frame: NSRect,
+        animated: Bool = false,
+        useAnimationContext: Bool = false
+    ) -> Bool {
         guard !isUserPlacementInteractionActive else {
             return false
         }
         isPerformingSystemPlacement = true
         defer { isPerformingSystemPlacement = false }
-        setFrame(frame, display: true, animate: animated)
+        if animated && useAnimationContext {
+            animator().setFrame(frame, display: true)
+        } else {
+            setFrame(frame, display: true, animate: animated)
+        }
         return true
+    }
+
+    func setCollapsed(_ isCollapsed: Bool) {
+        guard self.isCollapsed != isCollapsed else { return }
+        self.isCollapsed = isCollapsed
+        if isCollapsed {
+            cancelUserPlacementInteraction(notify: false)
+            styleMask.remove(.resizable)
+        } else if !isPinned {
+            styleMask.insert(.resizable)
+        }
     }
 
     func setPinned(_ isPinned: Bool) {
@@ -199,7 +231,7 @@ final class PortalWindow: NSWindow {
         if isPinned {
             cancelUserPlacementInteraction()
             styleMask.remove(.resizable)
-        } else {
+        } else if !isCollapsed {
             styleMask.insert(.resizable)
         }
         self.isPinned = isPinned
@@ -243,17 +275,26 @@ final class PortalWindow: NSWindow {
         }
     }
 
-    func isPortalDragRegion(at location: NSPoint) -> Bool {
-        guard !isPinned else { return false }
-        let resizeBorderWidth: CGFloat = 8
+    func isPortalHeaderBlankRegion(at location: NSPoint) -> Bool {
         let fullBounds = contentView?.bounds ?? NSRect(origin: .zero, size: frame.size)
-        let dragRect = NSRect(
-            x: fullBounds.minX + resizeBorderWidth,
-            y: fullBounds.maxY - dragRegionHeight,
-            width: fullBounds.width - resizeBorderWidth * 2,
-            height: dragRegionHeight - resizeBorderWidth
-        )
-        guard dragRect.contains(location) else {
+        let headerRect: NSRect
+        if isCollapsed {
+            headerRect = NSRect(
+                x: fullBounds.minX,
+                y: fullBounds.maxY - dragRegionHeight,
+                width: fullBounds.width,
+                height: dragRegionHeight
+            )
+        } else {
+            let resizeBorderWidth: CGFloat = 8
+            headerRect = NSRect(
+                x: fullBounds.minX + resizeBorderWidth,
+                y: fullBounds.maxY - dragRegionHeight,
+                width: fullBounds.width - resizeBorderWidth * 2,
+                height: dragRegionHeight - resizeBorderWidth
+            )
+        }
+        guard headerRect.contains(location) else {
             return false
         }
         guard let contentView else { return true }
@@ -267,6 +308,11 @@ final class PortalWindow: NSWindow {
             hitView = current.superview
         }
         return true
+    }
+
+    func isPortalDragRegion(at location: NSPoint) -> Bool {
+        guard !isPinned else { return false }
+        return isPortalHeaderBlankRegion(at: location)
     }
 
     func handleUserDragEvent(_ event: NSEvent?) {

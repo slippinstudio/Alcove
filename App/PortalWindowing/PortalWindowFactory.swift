@@ -4,8 +4,11 @@ import AppKit
 @MainActor
 protocol PortalWindowPresenting: AnyObject {
     var isUserPlacementInteractionActive: Bool { get }
+    var isCollapsed: Bool { get }
     var presentedFrame: NSRect? { get }
     var onActivationRequested: (() -> Void)? { get set }
+    var onToggleCollapse: (() -> Void)? { get set }
+    var onExpandRequested: ((@escaping @MainActor (Bool) -> Void) -> Void)? { get set }
     var onUserPlacementCommit: ((NSRect) -> Void)? { get set }
     var onUserResizeCommit: ((NSRect, GridCapacity) -> Void)? { get set }
     var onUserPlacementInteractionCancelled: (() -> Void)? { get set }
@@ -21,6 +24,7 @@ protocol PortalWindowPresenting: AnyObject {
     func present()
     func hide()
     func setForeground(_ isForeground: Bool)
+    func setCollapsed(_ isCollapsed: Bool)
     func updatePortal(_ portal: Portal)
     func updateAppearance(_ appearance: PortalAppearancePreferences)
     func configureUserPlacementConstraints(
@@ -30,13 +34,17 @@ protocol PortalWindowPresenting: AnyObject {
     func reloadSelectedFolder()
     func showPortalSettings()
     func confirmPortalRemoval()
-    func applySystemPlacement(frame: NSRect, animated: Bool) -> Bool
+    func applySystemPlacement(frame: NSRect, animated: Bool, useAnimationContext: Bool) -> Bool
     func close()
 }
 
 extension PortalWindowPresenting {
     func applySystemPlacement(frame: NSRect) -> Bool {
-        applySystemPlacement(frame: frame, animated: false)
+        applySystemPlacement(frame: frame, animated: false, useAnimationContext: false)
+    }
+
+    func applySystemPlacement(frame: NSRect, animated: Bool) -> Bool {
+        applySystemPlacement(frame: frame, animated: animated, useAnimationContext: false)
     }
 }
 

@@ -402,7 +402,8 @@ private final class PortalStaticSurfaceView: NSView {
         }
         let lineWidth: CGFloat = 1.25
         let insetRect = bounds.insetBy(dx: lineWidth / 2, dy: lineWidth / 2)
-        let radius = max(0, surfaceCornerRadius - lineWidth / 2)
+        let maxRadius = min(insetRect.width, insetRect.height) / 2
+        let radius = max(0, min(surfaceCornerRadius - lineWidth / 2, maxRadius))
         let path = CGPath(roundedRect: insetRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
         context.saveGState()
         context.addPath(path)

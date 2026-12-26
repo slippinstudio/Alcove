@@ -889,6 +889,179 @@ final class PortalWindowConfigurationTests: XCTestCase {
     }
 
     @MainActor
+    func testDoubleClickHeaderBlankRegionTogglesCollapseEvenWhenPinned() throws {
+        let controller = NSViewController()
+        let contentView = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 240))
+        let button = NSButton(title: "Tab", target: nil, action: nil)
+        button.frame = NSRect(x: 100, y: 205, width: 60, height: 24)
+        contentView.addSubview(button)
+        controller.view = contentView
+
+        let window = PortalWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 320, height: 240),
+            strategy: .developmentDefault,
+            contentViewController: controller,
+            dragRegionHeight: 40
+        )
+        defer { window.close() }
+        var toggleCount = 0
+        window.onToggleCollapse = { toggleCount += 1 }
+        window.setPinned(true)
+
+        let headerDoubleClick = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: NSPoint(x: 260, y: 215),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 2,
+                pressure: 1
+            )
+        )
+        window.sendEvent(headerDoubleClick)
+        XCTAssertEqual(toggleCount, 1)
+
+        let buttonPoint = NSPoint(x: 130, y: 215)
+        XCTAssertFalse(window.isPortalHeaderBlankRegion(at: buttonPoint))
+        let buttonDoubleClick = try XCTUnwrap(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: buttonPoint,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 2,
+                pressure: 1
+            )
+        )
+        NSApplication.shared.postEvent(try event(.leftMouseUp, at: buttonPoint, in: window), atStart: true)
+        window.sendEvent(buttonDoubleClick)
+        XCTAssertEqual(toggleCount, 1)
+
+        window.setCollapsed(true)
+        XCTAssertFalse(window.styleMask.contains(.resizable))
+        window.setPinned(false)
+        XCTAssertFalse(window.styleMask.contains(.resizable))
+        window.setCollapsed(false)
+        XCTAssertTrue(window.styleMask.contains(.resizable))
+    }
+
+    @MainActor
+    func testColdStartCollapsedPortalWindowLaunchesAt40ptAndPreservesMinSize() throws {
+        let iconLayout = PortalIconLayout.fixed(.large)
+        let expectedMin = PortalViewController.minimumContentSize(for: iconLayout)
+        let portal = try Portal(
+            folderURL: URL(fileURLWithPath: "/tmp/collapse-cold-start"),
+            frame: CGRect(x: 100, y: 500, width: expectedMin.width, height: PortalViewController.tabBarHeight),
+            display: coordinatorTestDisplay,
+            iconLayout: iconLayout,
+            isCollapsed: true
+        )
+        let controller = PortalWindowController(
+            portal: portal,
+            loadingCoordinator: FolderLoadingCoordinator(),
+            initialFrame: portal.frame
+        )
+        let window = try XCTUnwrap(controller.window as? PortalWindow)
+        defer { window.close() }
+        window.contentView?.layoutSubtreeIfNeeded()
+
+        XCTAssertTrue(controller.isCollapsed)
+        XCTAssertTrue(window.isCollapsed)
+        XCTAssertEqual(window.frame.height, PortalViewController.tabBarHeight)
+        XCTAssertEqual(window.minSize.height, PortalViewController.tabBarHeight)
+        XCTAssertEqual(window.contentMinSize.height, PortalViewController.tabBarHeight)
+        XCTAssertFalse(window.styleMask.contains(.resizable))
+
+        let expandedFrame = NSRect(
+            x: portal.frame.minX,
+            y: portal.frame.maxY - expectedMin.height,
+            width: expectedMin.width,
+            height: expectedMin.height
+        )
+        XCTAssertTrue(controller.applySystemPlacement(frame: expandedFrame, animated: false))
+        controller.setCollapsed(false)
+        XCTAssertEqual(window.minSize, expectedMin)
+        XCTAssertEqual(window.contentMinSize, expectedMin)
+        XCTAssertTrue(window.styleMask.contains(.resizable))
+    }
+
+    @MainActor
+    func testClickingTabButtonInRealPortalWindowWorksExpandedAndCollapsed() throws {
+        for isPinned in [false, true] {
+            var portal = try Portal(
+                folderURL: URL(fileURLWithPath: "/tmp/sunrise"),
+                frame: CGRect(x: 100, y: 300, width: 428, height: 316),
+                display: coordinatorTestDisplay,
+                gridCapacity: try GridCapacity(columns: 4, rows: 2),
+                isPinned: isPinned
+            )
+            let secondTabID = try portal.appendTab(folderURL: URL(fileURLWithPath: "/tmp/Repos"))
+            let controller = PortalWindowController(
+                portal: portal,
+                loadingCoordinator: FolderLoadingCoordinator(),
+                initialFrame: portal.frame
+            )
+            var selected: [FolderTabID] = []
+            controller.onSelectTab = { selected.append($0) }
+            let window = try XCTUnwrap(controller.window as? PortalWindow)
+            window.onActivationRequested = { [weak window] in
+                window?.setForeground(true)
+            }
+            XCTAssertTrue(controller.applySystemPlacement(frame: portal.frame, animated: false))
+            window.makeKeyAndOrderFront(nil)
+            defer { window.close() }
+            window.contentView?.layoutSubtreeIfNeeded()
+
+            let contentView = try XCTUnwrap(window.contentView)
+            let frameView = try XCTUnwrap(contentView.superview)
+            let tabBar = try XCTUnwrap(allDescendants(of: contentView).compactMap { $0 as? TabBarView }.first)
+            tabBar.layoutSubtreeIfNeeded()
+            let reposButton = try XCTUnwrap(tabBar.tabButtons[secondTabID])
+
+            // Expanded state
+            let point = reposButton.convert(
+                NSPoint(x: reposButton.bounds.midX, y: reposButton.bounds.midY),
+                to: nil
+            )
+            XCTAssertTrue(frameView.hitTest(frameView.convert(point, from: nil)) === reposButton)
+            XCTAssertTrue(contentView.hitTest(contentView.convert(point, from: nil)) === reposButton)
+            XCTAssertFalse(window.isPortalHeaderBlankRegion(at: point))
+            XCTAssertFalse(window.isPortalDragRegion(at: point))
+            reposButton.performClick(nil)
+            XCTAssertEqual(selected, [secondTabID], "Failed expanded click when isPinned=\(isPinned)")
+
+            // Collapsed state
+            selected.removeAll()
+            controller.setCollapsed(true)
+            let collapsedFrame = NSRect(
+                x: portal.frame.minX,
+                y: portal.frame.maxY - PortalViewController.tabBarHeight,
+                width: portal.frame.width,
+                height: PortalViewController.tabBarHeight
+            )
+            XCTAssertTrue(controller.applySystemPlacement(frame: collapsedFrame, animated: false))
+            window.contentView?.layoutSubtreeIfNeeded()
+            tabBar.layoutSubtreeIfNeeded()
+            let collapsedPoint = reposButton.convert(
+                NSPoint(x: reposButton.bounds.midX, y: reposButton.bounds.midY),
+                to: nil
+            )
+            XCTAssertTrue(frameView.hitTest(frameView.convert(collapsedPoint, from: nil)) === reposButton)
+            XCTAssertTrue(contentView.hitTest(contentView.convert(collapsedPoint, from: nil)) === reposButton)
+            XCTAssertFalse(window.isPortalHeaderBlankRegion(at: collapsedPoint))
+            XCTAssertFalse(window.isPortalDragRegion(at: collapsedPoint))
+            reposButton.performClick(nil)
+            XCTAssertEqual(selected, [secondTabID], "Failed collapsed click when isPinned=\(isPinned)")
+        }
+    }
+
+    @MainActor
     private func event(
         _ type: NSEvent.EventType,
         at location: NSPoint,
@@ -919,6 +1092,33 @@ final class PortalWindowConfigurationTests: XCTestCase {
     }
 
     @MainActor
+    func testCollapsedHeaderHitTestLimitsToTopDragRegionWhileWindowIsStillTall() throws {
+        let display = DisplayDescriptor(
+            identity: DisplayIdentity(rawValue: "header-hit-test-display"),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)
+        )
+        let portal = try Portal(
+            frame: CGRect(x: 100, y: 500, width: 360, height: 240),
+            display: display
+        )
+        let controller = PortalWindowController(
+            portal: portal,
+            loadingCoordinator: FolderLoadingCoordinator(),
+            initialFrame: portal.frame
+        )
+        let window = try XCTUnwrap(controller.window as? PortalWindow)
+        defer { window.close() }
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.setCollapsed(true)
+        let contentView = try XCTUnwrap(window.contentView)
+        let topBlankPoint = NSPoint(x: contentView.bounds.midX, y: contentView.bounds.maxY - 12)
+        let lowerBodyPoint = NSPoint(x: contentView.bounds.midX, y: 60)
+
+        XCTAssertTrue(window.isPortalHeaderBlankRegion(at: topBlankPoint))
+        XCTAssertFalse(window.isPortalHeaderBlankRegion(at: lowerBodyPoint))
+        XCTAssertFalse(window.isPortalDragRegion(at: lowerBodyPoint))
+    }
+
     private final class NativePortalWindowFactory: PortalWindowBuilding {
         private(set) var controllers: [PortalWindowController] = []
 

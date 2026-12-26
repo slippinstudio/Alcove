@@ -147,6 +147,8 @@ final class TabBarView: NSView {
         nil
     }
 
+    override var mouseDownCanMoveWindow: Bool { false }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         updateTabGroupAppearance()
@@ -214,6 +216,8 @@ final class TabBarView: NSView {
 
         scrollView.drawsBackground = false
         scrollView.backgroundColor = .clear
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsetsZero
         scrollView.contentView.drawsBackground = false
         scrollView.contentView.backgroundColor = .clear
         scrollView.hasHorizontalScroller = false

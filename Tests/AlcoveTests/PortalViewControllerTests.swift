@@ -352,6 +352,52 @@ final class PortalViewControllerTests: XCTestCase {
         XCTAssertEqual(controller.topSeparator.boxType, .separator)
         XCTAssertEqual(controller.bottomSeparator.boxType, .separator)
     }
+
+    @MainActor
+    func testCollapseHidesBodyInvalidatesSelectionAndSuppressesQuickLook() throws {
+        let portal = try Portal(
+            folderURL: URL(fileURLWithPath: "/tmp/collapse-vc"),
+            frame: CGRect(x: 0, y: 0, width: 344, height: 240),
+            display: testDisplay
+        )
+        let gridVC = FileGridViewController(
+            iconSize: portal.iconSize,
+            textSize: portal.textSize,
+            gridCapacity: portal.gridCapacity
+        )
+        let controller = PortalViewController(
+            portal: portal,
+            loadingCoordinator: FolderLoadingCoordinator(),
+            gridViewController: gridVC
+        )
+        var invalidatedCount = 0
+        var quickLookSelections: [[URL]] = []
+        var quickLookRequests: [[URL]] = []
+        controller.onSelectionInvalidated = { invalidatedCount += 1 }
+        controller.onQuickLookSelectionChanged = { quickLookSelections.append($0) }
+        controller.onQuickLookRequested = { quickLookRequests.append($0) }
+        controller.loadView()
+        controller.view.frame = NSRect(x: 0, y: 0, width: 344, height: 40)
+        controller.setCollapsed(true)
+        controller.view.layoutSubtreeIfNeeded()
+
+        XCTAssertTrue(controller.isCollapsed)
+        XCTAssertTrue(controller.topSeparator.isHidden)
+        XCTAssertTrue(controller.bottomSeparator.isHidden)
+        XCTAssertEqual(invalidatedCount, 1)
+
+        gridVC.onSelectionChanged?([URL(fileURLWithPath: "/tmp/a.txt")])
+        gridVC.onQuickLookRequested?([URL(fileURLWithPath: "/tmp/a.txt")])
+        XCTAssertTrue(quickLookSelections.isEmpty)
+        XCTAssertTrue(quickLookRequests.isEmpty)
+
+        controller.setCollapsed(false)
+        XCTAssertFalse(controller.isCollapsed)
+        XCTAssertFalse(controller.topSeparator.isHidden)
+        XCTAssertFalse(controller.bottomSeparator.isHidden)
+        gridVC.onSelectionChanged?([URL(fileURLWithPath: "/tmp/a.txt")])
+        XCTAssertEqual(quickLookSelections.count, 1)
+    }
 }
 
 @MainActor

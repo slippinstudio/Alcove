@@ -145,7 +145,11 @@ final class PortalViewController: NSViewController {
     private var pendingGridState: FileGridRuntimeState?
     private var presentedTabID: FolderTabID?
     private(set) var presentationState: PortalPresentationState = .loading
+    private(set) var isCollapsed = false
+    private var isAwaitingBackExpand = false
+    private var expandedLayoutConstraints: [NSLayoutConstraint] = []
     var onSelectTab: ((FolderTabID) -> Void)?
+    var onExpandRequested: ((@escaping @MainActor (Bool) -> Void) -> Void)?
     var onAddTab: (() -> Void)? {
         didSet { tabBarView.onAdd = onAddTab }
     }
@@ -184,6 +188,7 @@ final class PortalViewController: NSViewController {
         }
     ) {
         self.portal = portal
+        self.isCollapsed = portal.isCollapsed
         self.loadingCoordinator = loadingCoordinator
         let tabBarView = TabBarView()
         self.tabBarView = tabBarView
@@ -237,10 +242,12 @@ final class PortalViewController: NSViewController {
 
         addChild(gridViewController)
         gridViewController.onQuickLookRequested = { [weak self] urls in
-            self?.onQuickLookRequested?(urls)
+            guard let self, !self.isCollapsed else { return }
+            self.onQuickLookRequested?(urls)
         }
         gridViewController.onSelectionChanged = { [weak self] urls in
-            self?.onQuickLookSelectionChanged?(urls)
+            guard let self, !self.isCollapsed else { return }
+            self.onQuickLookSelectionChanged?(urls)
         }
         gridViewController.onNavigateDirectory = { [weak self] item in
             self?.navigate(into: item.url)
@@ -308,17 +315,19 @@ final class PortalViewController: NSViewController {
         resizeCapacityOverlay.isHidden = true
         rootView.addSubview(resizeCapacityOverlay)
 
-        NSLayoutConstraint.activate([
+        let headerAndMaterialConstraints: [NSLayoutConstraint] = [
             portalMaterialView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
             portalMaterialView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
             portalMaterialView.topAnchor.constraint(equalTo: rootView.topAnchor),
             portalMaterialView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
-            gridView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
-            gridView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
             tabBarView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
             tabBarView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
             tabBarView.topAnchor.constraint(equalTo: rootView.topAnchor),
             tabBarView.heightAnchor.constraint(equalToConstant: Self.tabBarHeight),
+        ]
+        expandedLayoutConstraints = [
+            gridView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+            gridView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
             gridView.topAnchor.constraint(equalTo: tabBarView.bottomAnchor),
             gridView.bottomAnchor.constraint(equalTo: pathBarView.topAnchor),
             pathBarView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
@@ -345,11 +354,18 @@ final class PortalViewController: NSViewController {
             resizeCapacityOverlay.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
             resizeCapacityOverlay.topAnchor.constraint(equalTo: rootView.topAnchor),
             resizeCapacityOverlay.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
-        ])
+        ]
+        NSLayoutConstraint.activate(headerAndMaterialConstraints)
+        if !isCollapsed {
+            NSLayoutConstraint.activate(expandedLayoutConstraints)
+        }
         view = rootView
         updateNavigationChrome()
         if portal.tabs.isEmpty {
             showEmptyPortal()
+        }
+        if isCollapsed {
+            applyCollapsedContentVisibility()
         }
     }
 
@@ -386,6 +402,79 @@ final class PortalViewController: NSViewController {
 
     func confirmPortalRemoval() {
         tabBarView.confirmPortalRemoval()
+    }
+
+    func setCollapsed(_ isCollapsed: Bool) {
+        guard self.isCollapsed != isCollapsed else { return }
+        self.isCollapsed = isCollapsed
+        if isCollapsed {
+            onSelectionInvalidated?()
+        }
+        guard isViewLoaded else { return }
+        if isCollapsed {
+            if let window = view.window,
+               let responder = window.firstResponder as? NSView,
+               responder.isDescendant(of: gridViewController.view) {
+                window.makeFirstResponder(nil)
+            }
+            NSLayoutConstraint.deactivate(expandedLayoutConstraints)
+            applyCollapsedContentVisibility()
+        } else {
+            NSLayoutConstraint.activate(expandedLayoutConstraints)
+            restoreExpandedContentVisibility()
+        }
+    }
+
+    private func applyCollapsedContentVisibility() {
+        topSeparator.isHidden = true
+        bottomSeparator.isHidden = true
+        pathBarView.isHidden = true
+        gridViewController.view.isHidden = true
+        stateLabel.isHidden = true
+        recoveryButton.isHidden = true
+        chooseFolderButton.isHidden = true
+        progressIndicator.stopAnimation(nil)
+        progressIndicator.isHidden = true
+        resizeCapacityOverlay.isHidden = true
+    }
+
+    private func restoreExpandedContentVisibility() {
+        topSeparator.isHidden = false
+        bottomSeparator.isHidden = false
+        pathBarView.isHidden = false
+        switch presentationState {
+        case .loading:
+            gridViewController.view.isHidden = true
+            stateLabel.isHidden = false
+            recoveryButton.isHidden = true
+            chooseFolderButton.isHidden = true
+            progressIndicator.isHidden = false
+            progressIndicator.startAnimation(nil)
+        case .items:
+            gridViewController.view.isHidden = false
+            stateLabel.isHidden = true
+            recoveryButton.isHidden = true
+            chooseFolderButton.isHidden = true
+            progressIndicator.isHidden = true
+        case .message:
+            gridViewController.view.isHidden = false
+            stateLabel.isHidden = false
+            recoveryButton.isHidden = true
+            chooseFolderButton.isHidden = true
+            progressIndicator.isHidden = true
+        case .error:
+            gridViewController.view.isHidden = true
+            stateLabel.isHidden = false
+            recoveryButton.isHidden = false
+            chooseFolderButton.isHidden = true
+            progressIndicator.isHidden = true
+        case .emptyPortal:
+            gridViewController.view.isHidden = true
+            stateLabel.isHidden = true
+            recoveryButton.isHidden = true
+            chooseFolderButton.isHidden = false
+            progressIndicator.isHidden = true
+        }
     }
 
     override func viewDidAppear() {
@@ -630,6 +719,9 @@ final class PortalViewController: NSViewController {
         stateLabel.isHidden = false
         progressIndicator.isHidden = false
         progressIndicator.startAnimation(nil)
+        if isCollapsed {
+            applyCollapsedContentVisibility()
+        }
     }
 
     private func showItems(_ items: [FileItem]) {
@@ -643,6 +735,9 @@ final class PortalViewController: NSViewController {
         stateLabel.isHidden = true
         gridViewController.setItems(items)
         gridViewController.view.isHidden = false
+        if isCollapsed {
+            applyCollapsedContentVisibility()
+        }
     }
 
     private func showState(_ message: String) {
@@ -658,6 +753,9 @@ final class PortalViewController: NSViewController {
         gridViewController.view.isHidden = false
         stateLabel.stringValue = message
         stateLabel.isHidden = false
+        if isCollapsed {
+            applyCollapsedContentVisibility()
+        }
     }
 
     private func showError(_ error: FolderAccessError) {
@@ -694,6 +792,9 @@ final class PortalViewController: NSViewController {
         recoveryButton.setAccessibilityLabel(recoveryButton.title)
         recoveryButton.isHidden = false
         chooseFolderButton.isHidden = true
+        if isCollapsed {
+            applyCollapsedContentVisibility()
+        }
     }
 
     private func showEmptyPortal() {
@@ -708,6 +809,9 @@ final class PortalViewController: NSViewController {
         progressIndicator.stopAnimation(nil)
         progressIndicator.isHidden = true
         chooseFolderButton.isHidden = false
+        if isCollapsed {
+            applyCollapsedContentVisibility()
+        }
     }
 
     static func errorPresentation(for error: FolderAccessError) -> PortalErrorPresentation {
@@ -840,7 +944,28 @@ final class PortalViewController: NSViewController {
 
     private func navigateBack() {
         guard let tabID = portal.selectedTabID,
-              var state = navigationStates[tabID],
+              let state = navigationStates[tabID],
+              !state.backStack.isEmpty else { return }
+        if isCollapsed {
+            guard !isAwaitingBackExpand else { return }
+            guard let onExpandRequested else {
+                popBackStack(for: tabID)
+                return
+            }
+            isAwaitingBackExpand = true
+            onExpandRequested { [weak self] expanded in
+                guard let self else { return }
+                self.isAwaitingBackExpand = false
+                guard expanded, self.portal.selectedTabID == tabID else { return }
+                self.popBackStack(for: tabID)
+            }
+            return
+        }
+        popBackStack(for: tabID)
+    }
+
+    private func popBackStack(for tabID: FolderTabID) {
+        guard var state = navigationStates[tabID],
               let previous = state.backStack.popLast() else { return }
         state.currentURL = previous.url
         state.gridState = previous.gridState
