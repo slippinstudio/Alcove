@@ -125,7 +125,12 @@ actor PortalStore: PortalStoring {
             try writeCurrentVersion(portals)
             return portals
         case PortalEnvelopeV12DTO.currentVersion:
-            return try loadV12(from: data)
+            try preserveLegacyBackup(data, version: 12)
+            let portals = try loadV12(from: data)
+            try writeCurrentVersion(portals)
+            return portals
+        case PortalEnvelopeV13DTO.currentVersion:
+            return try loadV13(from: data)
         default:
             throw PortalStoreError.unsupportedVersion(version)
         }
@@ -163,6 +168,16 @@ actor PortalStore: PortalStoring {
 
     private func loadV12(from data: Data) throws -> [Portal] {
         let envelope: PortalEnvelopeV12DTO = try decodeEnvelope(from: data)
+        return try mapPortals(envelope.portals) {
+            try $0.domainValue(
+                iconSize: globalIconSize,
+                backgroundStyle: globalBackgroundStyle
+            )
+        }
+    }
+
+    private func loadV13(from data: Data) throws -> [Portal] {
+        let envelope: PortalEnvelopeV13DTO = try decodeEnvelope(from: data)
         return try mapPortals(envelope.portals) {
             try $0.domainValue(
                 iconSize: globalIconSize,
@@ -347,6 +362,7 @@ actor PortalStore: PortalStoring {
             backgroundStyle: portal.backgroundStyle,
             gridCapacity: portal.gridCapacity,
             isPinned: isPinned,
+            isCollapsed: portal.isCollapsed,
             sortOrder: portal.sortOrder,
             tint: portal.tint
         )
@@ -376,7 +392,7 @@ actor PortalStore: PortalStoring {
     private func writeCurrentVersion(_ portals: [Portal]) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        var data = try encoder.encode(PortalEnvelopeV12DTO(portals: portals))
+        var data = try encoder.encode(PortalEnvelopeV13DTO(portals: portals))
         data.append(0x0a)
         try writeAtomically(data, to: url)
     }

@@ -19,7 +19,7 @@ extension PortalStoreTests {
                 legacy
             )
             let migrated = try String(contentsOf: storeURL, encoding: .utf8)
-            XCTAssertTrue(migrated.contains("\"version\" : 12"))
+            XCTAssertTrue(migrated.contains("\"version\" : 13"))
             XCTAssertTrue(migrated.contains("\"sort_order\" : \"name\""))
             XCTAssertTrue(migrated.contains("\"tint\" : \"default\""))
         }
@@ -50,7 +50,7 @@ extension PortalStoreTests {
                 legacy
             )
             let migrated = try String(contentsOf: storeURL, encoding: .utf8)
-            XCTAssertTrue(migrated.contains("\"version\" : 12"))
+            XCTAssertTrue(migrated.contains("\"version\" : 13"))
             XCTAssertFalse(migrated.contains("icon_size"))
             XCTAssertFalse(migrated.contains("background_style"))
             let reloaded = try await store.load()
@@ -77,7 +77,7 @@ extension PortalStoreTests {
                 legacy
             )
             let migrated = try String(contentsOf: storeURL, encoding: .utf8)
-            XCTAssertTrue(migrated.contains("\"version\" : 12"))
+            XCTAssertTrue(migrated.contains("\"version\" : 13"))
         }
     }
 
@@ -99,7 +99,7 @@ extension PortalStoreTests {
                 legacy
             )
             let migrated = try String(contentsOf: storeURL, encoding: .utf8)
-            XCTAssertTrue(migrated.contains("\"version\" : 12"))
+            XCTAssertTrue(migrated.contains("\"version\" : 13"))
             XCTAssertTrue(migrated.contains("\"is_pinned\" : false"))
         }
     }
@@ -128,7 +128,7 @@ extension PortalStoreTests {
                 legacy
             )
             let migrated = try String(contentsOf: storeURL, encoding: .utf8)
-            XCTAssertTrue(migrated.contains("\"version\" : 12"))
+            XCTAssertTrue(migrated.contains("\"version\" : 13"))
         }
     }
 
@@ -152,7 +152,7 @@ extension PortalStoreTests {
                 legacy
             )
             let migrated = try String(contentsOf: storeURL, encoding: .utf8)
-            XCTAssertTrue(migrated.contains("\"version\" : 12"))
+            XCTAssertTrue(migrated.contains("\"version\" : 13"))
         }
     }
 
@@ -288,7 +288,7 @@ extension PortalStoreTests {
                 legacy
             )
             let migrated = try String(contentsOf: storeURL, encoding: .utf8)
-            XCTAssertTrue(migrated.contains("\"version\" : 12"))
+            XCTAssertTrue(migrated.contains("\"version\" : 13"))
             XCTAssertTrue(migrated.contains("\"columns\" : 3"))
             XCTAssertTrue(migrated.contains("\"rows\" : 2"))
         }

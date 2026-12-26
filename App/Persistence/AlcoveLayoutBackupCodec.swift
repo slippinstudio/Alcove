@@ -38,11 +38,36 @@ struct AlcoveLayoutBackupPortal: Equatable, Sendable {
     let sortOrder: PortalSortOrder
     let tint: PortalTint
     let isPinned: Bool
+    let isCollapsed: Bool
     let normalizedAnchor: NormalizedAnchor
     let size: CGSize
     let gridCapacity: GridCapacity
     let folderURLs: [URL]
     let selectedFolderIndex: Int?
+
+    init(
+        id: PortalID,
+        sortOrder: PortalSortOrder,
+        tint: PortalTint,
+        isPinned: Bool,
+        isCollapsed: Bool = false,
+        normalizedAnchor: NormalizedAnchor,
+        size: CGSize,
+        gridCapacity: GridCapacity,
+        folderURLs: [URL],
+        selectedFolderIndex: Int?
+    ) {
+        self.id = id
+        self.sortOrder = sortOrder
+        self.tint = tint
+        self.isPinned = isPinned
+        self.isCollapsed = isCollapsed
+        self.normalizedAnchor = normalizedAnchor
+        self.size = size
+        self.gridCapacity = gridCapacity
+        self.folderURLs = folderURLs
+        self.selectedFolderIndex = selectedFolderIndex
+    }
 }
 
 enum AlcoveLayoutBackupError: LocalizedError, Equatable {
@@ -105,7 +130,8 @@ enum AlcoveLayoutBackupError: LocalizedError, Equatable {
 /// Encodes and validates the stable, user-facing Alcove layout-backup format.
 enum AlcoveLayoutBackupCodec {
     static let format = "com.alcove.layout-backup"
-    static let currentVersion = 2
+    static let currentVersion = 3
+    private static let legacyVersion = 2
 
     static func encode(
         portals: [Portal],
@@ -139,7 +165,7 @@ enum AlcoveLayoutBackupCodec {
         guard header.format == format else {
             throw AlcoveLayoutBackupError.invalidFormat(header.format)
         }
-        guard header.version == currentVersion else {
+        guard header.version == legacyVersion || header.version == currentVersion else {
             throw AlcoveLayoutBackupError.unsupportedVersion(header.version)
         }
 
@@ -154,7 +180,10 @@ enum AlcoveLayoutBackupCodec {
         let global = try dto.global.domainValue()
         var portalIDs = Set<UUID>()
         let portals = try dto.portals.map { portalDTO in
-            let portal = try portalDTO.domainValue(homeDirectory: homeDirectory)
+            let portal = try portalDTO.domainValue(
+                homeDirectory: homeDirectory,
+                version: header.version
+            )
             guard portalIDs.insert(portal.id.rawValue).inserted else {
                 throw AlcoveLayoutBackupError.duplicatePortalID(portal.id.rawValue)
             }
@@ -243,6 +272,7 @@ private struct LayoutBackupPortalDTO: Codable {
     let sortOrder: String
     let tint: String
     let isPinned: Bool
+    let isCollapsed: Bool?
     let normalizedAnchor: LayoutBackupAnchorDTO
     let size: LayoutBackupSizeDTO
     let gridCapacity: LayoutBackupGridCapacityDTO
@@ -254,6 +284,7 @@ private struct LayoutBackupPortalDTO: Codable {
         case sortOrder = "sort_order"
         case tint
         case isPinned = "is_pinned"
+        case isCollapsed = "is_collapsed"
         case normalizedAnchor = "normalized_anchor"
         case size
         case gridCapacity = "grid_capacity"
@@ -266,6 +297,7 @@ private struct LayoutBackupPortalDTO: Codable {
         sortOrder = portal.sortOrder.rawValue
         tint = portal.tint.rawValue
         isPinned = portal.isPinned
+        isCollapsed = portal.isCollapsed
         normalizedAnchor = LayoutBackupAnchorDTO(portal.placement.homeEntry.normalizedAnchor)
         size = LayoutBackupSizeDTO(portal.placement.homeEntry.preferredSize)
         gridCapacity = LayoutBackupGridCapacityDTO(portal.gridCapacity)
@@ -277,7 +309,7 @@ private struct LayoutBackupPortalDTO: Codable {
         }
     }
 
-    func domainValue(homeDirectory: URL) throws -> AlcoveLayoutBackupPortal {
+    func domainValue(homeDirectory: URL, version: Int) throws -> AlcoveLayoutBackupPortal {
         guard let uuid = UUID(uuidString: id) else {
             throw AlcoveLayoutBackupError.invalidPortalID(id)
         }
@@ -286,6 +318,15 @@ private struct LayoutBackupPortalDTO: Codable {
         }
         guard let tint = PortalTint.fromPersistedRawValue(tint) else {
             throw AlcoveLayoutBackupError.invalidTint(self.tint)
+        }
+        let resolvedCollapsed: Bool
+        if version == AlcoveLayoutBackupCodec.currentVersion {
+            guard let isCollapsed else {
+                throw AlcoveLayoutBackupError.malformedData
+            }
+            resolvedCollapsed = isCollapsed
+        } else {
+            resolvedCollapsed = false
         }
         let anchor = try normalizedAnchor.domainValue()
         let size = try size.domainValue()
@@ -310,6 +351,7 @@ private struct LayoutBackupPortalDTO: Codable {
             sortOrder: sortOrder,
             tint: tint,
             isPinned: isPinned,
+            isCollapsed: resolvedCollapsed,
             normalizedAnchor: anchor,
             size: size,
             gridCapacity: gridCapacity,

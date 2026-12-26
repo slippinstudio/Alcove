@@ -145,11 +145,11 @@ Portal 根视图使用普通 layer-backed 静态表面，以纯色、alpha 合�
 ~/Library/Application Support/Alcove/portals.json
 ```
 
-`PortalStore` 使用版本化 Codable DTO 和同目录临时文件加原子 replace/move。当前 schema 为 v12；v1–v11 通过各自 DTO 解码、验证和迁移，不能把旧 JSON 直接宽泛解码为当前模型。迁移前保留单份原版本备份；发现已有不同备份时失败并保留证据，不覆盖。
+`PortalStore` 使用版本化 Codable DTO 和同目录临时文件加原子 replace/move。当前 schema 为 v13（新增必填 `is_collapsed`）；v1–v12 通过各自 DTO 解码、验证和迁移（v12 迁入默认 `is_collapsed = false`），不能把旧 JSON 直接宽泛解码为当前模型。迁移前保留单份原版本备份；发现已有不同备份时失败并保留证据，不覆盖。
 
-布局导入导出是独立的 `com.alcove.layout-backup` v2 公共格式，不暴露内部 v12 envelope。它包含语义化全局外观和可移植 Portal 状态，不包含 launch-at-login：
+布局导入导出是独立的 `com.alcove.layout-backup` v3 公共格式，不暴露内部 v13 envelope。它包含语义化全局外观和可移植 Portal 状态（含 `is_collapsed`），不包含 launch-at-login：
 
-- 全局 `surface_style` 必填；仅支持 v2，v1 和其他版本均拒绝，不提供自动迁移。这个公开格式变更不改变内部 Portal schema v12 或其既有迁移路径。
+- 全局 `surface_style` 必填；写入 v3（每个面板必填 `is_collapsed`），解码兼容读取 v2（默认 `is_collapsed = false`），v1 和其他版本均拒绝。这个公开格式变更与内部 Portal schema v13 对齐。
 - 导入严格验证完整文档，只支持替换，不执行 merge。
 - 先基于当前主显示器、容量和间距预演完整布局。
 - `PortalStore.save` 单次成功后才关闭旧窗口并替换 runtime。

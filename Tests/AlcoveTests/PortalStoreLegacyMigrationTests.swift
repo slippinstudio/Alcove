@@ -55,7 +55,7 @@ extension PortalStoreTests {
             let backupURL = directory.appendingPathComponent("portals.v1.json.bak")
             XCTAssertEqual(try String(contentsOf: backupURL, encoding: .utf8), legacy)
             let migrated = try String(contentsOf: storeURL, encoding: .utf8)
-            XCTAssertTrue(migrated.contains("\"version\" : 12"))
+            XCTAssertTrue(migrated.contains("\"version\" : 13"))
             XCTAssertTrue(loaded.allSatisfy { $0.backgroundStyle == .highTransparency })
             XCTAssertTrue(loaded.allSatisfy { $0.iconLayout == .fixed(.medium) })
             XCTAssertEqual(loaded[0].gridCapacity, try GridCapacity(columns: 4, rows: 2))
@@ -86,7 +86,7 @@ extension PortalStoreTests {
                 legacy
             )
             let migrated = try String(contentsOf: storeURL, encoding: .utf8)
-            XCTAssertTrue(migrated.contains("\"version\" : 12"))
+            XCTAssertTrue(migrated.contains("\"version\" : 13"))
             XCTAssertFalse(migrated.contains("background_style"))
             XCTAssertFalse(migrated.contains("icon_layout_mode"))
             XCTAssertEqual(loaded[0].gridCapacity, try GridCapacity(columns: 3, rows: 2))
@@ -111,7 +111,7 @@ extension PortalStoreTests {
                 legacy
             )
             let migrated = try String(contentsOf: storeURL, encoding: .utf8)
-            XCTAssertTrue(migrated.contains("\"version\" : 12"))
+            XCTAssertTrue(migrated.contains("\"version\" : 13"))
             XCTAssertFalse(migrated.contains("icon_layout_mode"))
             XCTAssertFalse(migrated.contains("text_size"))
             XCTAssertEqual(loaded[0].gridCapacity, try GridCapacity(columns: 3, rows: 2))

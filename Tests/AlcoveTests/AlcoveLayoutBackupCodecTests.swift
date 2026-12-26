@@ -10,6 +10,7 @@ final class AlcoveLayoutBackupCodecTests: XCTestCase {
         let secondTabID = try XCTUnwrap(portal.tabs.last?.id)
         try portal.selectTab(secondTabID)
         portal.updatePinned(true)
+        portal.updateCollapsed(true)
         portal.updateSortOrder(.modificationDate)
         portal.updateTint(.slate)
         portal.updateGridCapacity(try GridCapacity(columns: 5, rows: 2))
@@ -29,7 +30,8 @@ final class AlcoveLayoutBackupCodecTests: XCTestCase {
         )
         let json = try XCTUnwrap(String(data: data, encoding: .utf8))
         XCTAssertTrue(json.contains("\"format\" : \"com.alcove.layout-backup\""))
-        XCTAssertTrue(json.contains("\"version\" : 2"))
+        XCTAssertTrue(json.contains("\"version\" : 3"))
+        XCTAssertTrue(json.contains("\"is_collapsed\" : true"))
         XCTAssertTrue(json.contains("\"surface_style\" : \"liquid_glass\""))
         XCTAssertFalse(json.contains("background_type"))
         XCTAssertTrue(json.contains("\"background_style\" : \"high_transparency\""))
@@ -51,6 +53,7 @@ final class AlcoveLayoutBackupCodecTests: XCTestCase {
         XCTAssertEqual(restored.sortOrder, .modificationDate)
         XCTAssertEqual(restored.tint, .slate)
         XCTAssertTrue(restored.isPinned)
+        XCTAssertTrue(restored.isCollapsed)
         XCTAssertEqual(restored.size, CGSize(width: 300, height: 200))
         XCTAssertEqual(restored.gridCapacity, try GridCapacity(columns: 5, rows: 2))
         XCTAssertEqual(restored.folderURLs, [
@@ -69,9 +72,9 @@ final class AlcoveLayoutBackupCodecTests: XCTestCase {
             XCTAssertEqual(error as? AlcoveLayoutBackupError, .invalidFormat("other"))
         }
         XCTAssertThrowsError(try decode("""
-        {"format":"com.alcove.layout-backup","version":3}
+        {"format":"com.alcove.layout-backup","version":4}
         """)) { error in
-            XCTAssertEqual(error as? AlcoveLayoutBackupError, .unsupportedVersion(3))
+            XCTAssertEqual(error as? AlcoveLayoutBackupError, .unsupportedVersion(4))
         }
     }
 

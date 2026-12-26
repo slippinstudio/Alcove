@@ -1,19 +1,19 @@
 import AlcoveCore
 import Foundation
 
-struct PortalEnvelopeV12DTO: Codable, Equatable {
-    static let currentVersion = 12
+struct PortalEnvelopeV13DTO: Codable, Equatable {
+    static let currentVersion = 13
 
     let version: Int
-    let portals: [PortalV12DTO]
+    let portals: [PortalV13DTO]
 
     init(portals: [Portal]) {
         version = Self.currentVersion
-        self.portals = portals.map(PortalV12DTO.init)
+        self.portals = portals.map(PortalV13DTO.init)
     }
 }
 
-struct PortalV12DTO: Codable, Equatable {
+struct PortalV13DTO: Codable, Equatable {
     let id: UUID
     let tabs: [FolderTabDTO]
     let selectedTabID: UUID?
@@ -21,6 +21,7 @@ struct PortalV12DTO: Codable, Equatable {
     let columns: Int
     let rows: Int
     let isPinned: Bool
+    let isCollapsed: Bool
     let sortOrder: String
     let tint: String
 
@@ -32,6 +33,7 @@ struct PortalV12DTO: Codable, Equatable {
         case columns
         case rows
         case isPinned = "is_pinned"
+        case isCollapsed = "is_collapsed"
         case sortOrder = "sort_order"
         case tint
     }
@@ -44,6 +46,7 @@ struct PortalV12DTO: Codable, Equatable {
         columns = portal.gridCapacity.columns
         rows = portal.gridCapacity.rows
         isPinned = portal.isPinned
+        isCollapsed = portal.isCollapsed
         sortOrder = portal.sortOrder.rawValue
         tint = portal.tint.rawValue
     }
@@ -73,6 +76,7 @@ struct PortalV12DTO: Codable, Equatable {
             backgroundStyle: backgroundStyle,
             gridCapacity: gridCapacity,
             isPinned: isPinned,
+            isCollapsed: isCollapsed,
             sortOrder: sortOrder,
             tint: tint
         )

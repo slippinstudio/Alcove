@@ -36,10 +36,11 @@ final class PortalStoreTests: XCTestCase {
             XCTAssertEqual(restored, [portal])
 
             let json = try String(contentsOf: storeURL, encoding: .utf8)
-            XCTAssertTrue(json.contains("\"version\" : 12"))
+            XCTAssertTrue(json.contains("\"version\" : 13"))
             XCTAssertTrue(json.contains("\"sort_order\" : \"creation_date\""))
             XCTAssertTrue(json.contains("\"tint\" : \"sage\""))
             XCTAssertTrue(json.contains("\"is_pinned\" : true"))
+            XCTAssertTrue(json.contains("\"is_collapsed\" : false"))
             XCTAssertFalse(json.contains("icon_layout_mode"))
             XCTAssertFalse(json.contains("text_size"))
             XCTAssertFalse(json.contains("icon_size"))
@@ -77,6 +78,47 @@ final class PortalStoreTests: XCTestCase {
             let loaded = try await store.load()
             XCTAssertEqual(loaded.count, 1)
             XCTAssertEqual(loaded[0].tint, .slate)
+        }
+    }
+
+    func testLoadMigratesV12StoreToV13WithBackupAndDefaultsCollapsedFalse() async throws {
+        try await withStoreDirectory { directory in
+            let storeURL = directory.appendingPathComponent("portals.json")
+            let store = PortalStore(url: storeURL)
+            let portal = try makePortal(path: "/tmp/first", x: 10)
+            try await store.save([portal])
+
+            let v13 = try String(contentsOf: storeURL, encoding: .utf8)
+            let v12 = v13
+                .replacingOccurrences(of: "\"version\" : 13", with: "\"version\" : 12")
+                .replacingOccurrences(of: "      \"is_collapsed\" : false,\n", with: "")
+            try Data(v12.utf8).write(to: storeURL)
+
+            let loaded = try await store.load()
+            XCTAssertEqual(loaded.count, 1)
+            XCTAssertFalse(loaded[0].isCollapsed)
+
+            let backupURL = directory.appendingPathComponent("portals.v12.json.bak")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
+            let migratedJSON = try String(contentsOf: storeURL, encoding: .utf8)
+            XCTAssertTrue(migratedJSON.contains("\"version\" : 13"))
+            XCTAssertTrue(migratedJSON.contains("\"is_collapsed\" : false"))
+        }
+    }
+
+    func testSaveAndLoadRoundTripsCollapsedPortalInV13() async throws {
+        try await withStoreDirectory { directory in
+            let storeURL = directory.appendingPathComponent("portals.json")
+            let store = PortalStore(url: storeURL)
+            var portal = try makePortal(path: "/tmp/collapsed", x: 10)
+            portal.updateCollapsed(true)
+            try await store.save([portal])
+
+            let loaded = try await store.load()
+            XCTAssertEqual(loaded, [portal])
+            XCTAssertTrue(loaded[0].isCollapsed)
+            let json = try String(contentsOf: storeURL, encoding: .utf8)
+            XCTAssertTrue(json.contains("\"is_collapsed\" : true"))
         }
     }
 
@@ -154,12 +196,12 @@ final class PortalStoreTests: XCTestCase {
                 XCTAssertEqual(url, storeURL)
             }
 
-            try Data("{\"version\":13,\"portals\":[]}".utf8).write(to: storeURL)
+            try Data("{\"version\":14,\"portals\":[]}".utf8).write(to: storeURL)
             do {
                 _ = try await PortalStore(url: storeURL).load()
                 XCTFail("Future version must fail")
             } catch let error as PortalStoreError {
-                XCTAssertEqual(error, .unsupportedVersion(13))
+                XCTAssertEqual(error, .unsupportedVersion(14))
             }
         }
     }
