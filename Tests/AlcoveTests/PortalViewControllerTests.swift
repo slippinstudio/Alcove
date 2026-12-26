@@ -326,7 +326,14 @@ final class PortalViewControllerTests: XCTestCase {
         )
         let controller = PortalViewController(
             portal: portal,
-            loadingCoordinator: FolderLoadingCoordinator()
+            loadingCoordinator: FolderLoadingCoordinator(),
+            materialAccessibilityProvider: {
+                PortalAccessibilityOptions(
+                    reduceTransparency: false,
+                    increaseContrast: false,
+                    reduceMotion: false
+                )
+            }
         )
         controller.loadView()
 

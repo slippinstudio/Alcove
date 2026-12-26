@@ -136,6 +136,23 @@ final class PortalWindow: NSWindow {
         isReleasedWhenClosed = false
         minSize = NSSize(width: 240, height: 240)
         self.contentViewController = contentViewController
+        hideSystemTitlebarContainer()
+    }
+
+    // Hide the system titlebar container so top-band controls in `.titled` +
+    // `.fullSizeContentView` portals are not intercepted on macOS 26 while preserving native shadow.
+    private func hideSystemTitlebarContainer() {
+        let themeFrame = contentView?.superview
+        guard let titlebarView = standardWindowButton(.closeButton)?.superview,
+              titlebarView !== themeFrame else {
+            return
+        }
+        if let titlebarContainer = titlebarView.superview,
+           titlebarContainer !== themeFrame {
+            titlebarContainer.isHidden = true
+        } else {
+            titlebarView.isHidden = true
+        }
     }
 
     func updateAppearance(_ appearance: PortalAppearancePreferences) {

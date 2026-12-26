@@ -238,6 +238,12 @@ final class PortalWindowConfigurationTests: XCTestCase {
         XCTAssertTrue(window.standardWindowButton(.closeButton)?.isHidden == true)
         XCTAssertTrue(window.standardWindowButton(.miniaturizeButton)?.isHidden == true)
         XCTAssertTrue(window.standardWindowButton(.zoomButton)?.isHidden == true)
+        let themeFrame = window.contentView?.superview
+        let titlebarView = window.standardWindowButton(.closeButton)?.superview
+        let titlebarContainer = titlebarView?.superview
+        let hiddenTitlebarElement = (titlebarContainer !== themeFrame) ? titlebarContainer : titlebarView
+        XCTAssertTrue(hiddenTitlebarElement?.isHidden == true)
+        XCTAssertFalse(themeFrame?.isHidden == true)
         XCTAssertEqual(window.minSize, NSSize(width: 240, height: 240))
     }
 
