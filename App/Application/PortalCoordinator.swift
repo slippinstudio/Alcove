@@ -38,6 +38,11 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
     private var pendingUserPlacements: [PortalID: PendingUserPlacement] = [:]
     private var pendingPlacementAttempts: [PortalID: UInt64] = [:]
     private var nextUserPlacementGeneration: UInt64 = 0
+    private var layoutEpoch: UInt64 = 0
+    private var nextCollapseAnimationGeneration: UInt64 = 0
+    private var collapseAnimationGenerations: [PortalID: UInt64] = [:]
+    private var animatingCollapsePortals = Set<PortalID>()
+    private var pendingShowExpandPortals = Set<PortalID>()
     private var mutationTail: Task<Void, Never>?
     private var mutationGeneration: UInt64 = 0
     private var pendingMutationCount = 0
@@ -318,9 +323,22 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
             window.updateAppearance(appearance)
         }
         if let framePlan = sizePlan ?? spacingPlan {
+            for portal in portalStates {
+                guard framePlan[portal.id] != nil else { continue }
+                _ = nextAnimationGeneration(for: portal.id)
+                animatingCollapsePortals.remove(portal.id)
+                if portal.isCollapsed, windows[portal.id]?.isCollapsed != true {
+                    windows[portal.id]?.setCollapsed(true)
+                }
+            }
             applyPortalSpacingLayout(framePlan, animated: true)
-            for (portalID, frame) in framePlan {
-                spacingLayoutBaseFrames[portalID] = frame
+            for portal in portalStates {
+                guard let frame = framePlan[portal.id] else { continue }
+                spacingLayoutBaseFrames[portal.id] = frame
+                if !portal.isCollapsed, windows[portal.id]?.isCollapsed == true {
+                    windows[portal.id]?.setCollapsed(false)
+                    windows[portal.id]?.updatePortal(portal)
+                }
             }
         }
         return true
@@ -372,7 +390,11 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                 repairedCount += missingWindowIDs.count
             }
             let currentFrames = portalStates.map { portal in
-                windows[portal.id]?.presentedFrame ?? portal.frame
+                if animatingCollapsePortals.contains(portal.id),
+                   let baseFrame = spacingLayoutBaseFrames[portal.id] {
+                    return baseFrame
+                }
+                return windows[portal.id]?.presentedFrame ?? portal.frame
             }
             let fixedIndices = try PrimaryDisplayLayout.containedIndices(
                 in: currentFrames,
@@ -430,6 +452,11 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                     spacingLayoutBaseFrames[portal.id] = currentFrames[index]
                 } else {
                     spacingLayoutBaseFrames[portal.id] = repairedFrames[index]
+                    if portal.isCollapsed,
+                       windows[portal.id]?.isCollapsed != true,
+                       windows[portal.id]?.isUserPlacementInteractionActive == false {
+                        windows[portal.id]?.setCollapsed(true)
+                    }
                     guard windows[portal.id]?.applySystemPlacement(
                         frame: repairedFrames[index],
                         animated: true
@@ -437,6 +464,12 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                         appliedEveryRepair = false
                         deferredTopologyPortals.insert(portal.id)
                         continue
+                    }
+                    _ = nextAnimationGeneration(for: portal.id)
+                    animatingCollapsePortals.remove(portal.id)
+                    if !portal.isCollapsed, windows[portal.id]?.isCollapsed == true {
+                        windows[portal.id]?.setCollapsed(false)
+                        windows[portal.id]?.updatePortal(portal)
                     }
                     repairedCount += 1
                 }
@@ -482,6 +515,7 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
             // Persistence is the transaction boundary. Runtime state remains untouched
             // unless the complete imported layout has validated and saved successfully.
             try await store.save(importedPortals)
+            layoutEpoch &+= 1
 
             deactivatePortal()
             for window in windows.values {
@@ -493,6 +527,9 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
             pendingUserPlacements.removeAll()
             pendingPlacementAttempts.removeAll()
             spacingLayoutBaseFrames.removeAll()
+            collapseAnimationGenerations.removeAll()
+            animatingCollapsePortals.removeAll()
+            pendingShowExpandPortals.removeAll()
             spacingLayoutNeedsRetry = false
             portalAppearance = appearance
             portalStates = importedPortals
@@ -532,6 +569,20 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
         activatePortal(portalID)
         NSApplication.shared.activate()
         window.present()
+        if pendingMutationCount > 0
+            || portalStates.first(where: { $0.id == portalID })?.isCollapsed == true {
+            let expectedEpoch = layoutEpoch
+            startTabMutationTask { [weak self] in
+                guard let self else { return }
+                _ = await self.setCollapsed(
+                    false,
+                    for: portalID,
+                    animated: true,
+                    deferWhileBusy: true,
+                    expectedLayoutEpoch: expectedEpoch
+                )
+            }
+        }
     }
 
     func hidePortal(_ portalID: PortalID) {
@@ -589,11 +640,255 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
             iconLayout: portal.iconLayout,
             visibleFrame: homeDisplay.visibleFrame,
             gridCapacity: portal.gridCapacity,
-            anchor: .topLeft
+            anchor: .topLeft,
+            isCollapsed: portal.isCollapsed
         )
         guard adjustedFrame != portal.frame else { return portal }
         try portal.recordUserPlacement(frame: adjustedFrame, display: homeDisplay)
         return portal
+    }
+
+    @discardableResult
+    func toggleCollapsed(
+        for portalID: PortalID,
+        animated: Bool = true,
+        expectedLayoutEpoch: UInt64? = nil
+    ) async -> Bool {
+        var didApply = false
+        do {
+            try await performMutation { [weak self] in
+                guard let self,
+                      expectedLayoutEpoch == nil || self.layoutEpoch == expectedLayoutEpoch,
+                      let current = self.portalStates.first(where: { $0.id == portalID }) else {
+                    return
+                }
+                didApply = try await applyCollapseChange(
+                    !current.isCollapsed,
+                    for: portalID,
+                    selectingTabID: nil,
+                    animated: animated,
+                    expectedLayoutEpoch: expectedLayoutEpoch
+                )
+            }
+            persistenceError = nil
+        } catch {
+            presentPersistenceError(error)
+            return false
+        }
+        return didApply
+    }
+
+    @discardableResult
+    func setCollapsed(
+        _ collapsed: Bool,
+        for portalID: PortalID,
+        animated: Bool = true,
+        deferWhileBusy: Bool = false,
+        expectedLayoutEpoch: UInt64? = nil
+    ) async -> Bool {
+        var didApply = false
+        do {
+            try await performMutation { [weak self] in
+                guard let self else { return }
+                didApply = try await applyCollapseChange(
+                    collapsed,
+                    for: portalID,
+                    selectingTabID: nil,
+                    animated: animated,
+                    deferWhileBusy: deferWhileBusy,
+                    expectedLayoutEpoch: expectedLayoutEpoch
+                )
+            }
+            persistenceError = nil
+        } catch {
+            presentPersistenceError(error)
+            return false
+        }
+        return didApply
+    }
+
+    private func applyCollapseChange(
+        _ collapsed: Bool,
+        for portalID: PortalID,
+        selectingTabID: FolderTabID?,
+        animated: Bool,
+        deferWhileBusy: Bool = false,
+        expectedLayoutEpoch: UInt64? = nil
+    ) async throws -> Bool {
+        guard expectedLayoutEpoch == nil || layoutEpoch == expectedLayoutEpoch else {
+            return false
+        }
+        guard let toggledIndex = portalStates.firstIndex(where: { $0.id == portalID }) else {
+            return false
+        }
+        guard pendingUserPlacements.isEmpty,
+              !windows.values.contains(where: \.isUserPlacementInteractionActive) else {
+            if deferWhileBusy, !collapsed, portalStates[toggledIndex].isCollapsed {
+                pendingShowExpandPortals.insert(portalID)
+            }
+            return false
+        }
+        let currentPortal = portalStates[toggledIndex]
+        guard currentPortal.isCollapsed != collapsed else {
+            if let selectingTabID {
+                var portal = currentPortal
+                try portal.selectTab(selectingTabID)
+                try await commit(portal, at: toggledIndex)
+            }
+            return true
+        }
+        let snapshot = try currentDisplaySnapshot()
+        let display = snapshot.primaryDescriptor
+        let spacing = portalAppearance.spacing.points
+        let projectedFrames: [PortalID: NSRect]
+        if let lastSnapshot = lastDisplaySnapshot,
+           lastSnapshot.primaryDisplay != snapshot.primaryDisplay
+            || lastSnapshot.primaryDescriptor.visibleFrame != display.visibleFrame {
+            projectedFrames = (try? primaryDisplayLayoutPlan(snapshot: snapshot).frames) ?? [:]
+        } else {
+            projectedFrames = [:]
+        }
+        let currentFrames = portalStates.map { portal in
+            projectedFrames[portal.id]
+                ?? spacingLayoutBaseFrames[portal.id]
+                ?? windows[portal.id]?.presentedFrame
+                ?? portal.frame
+        }
+        let expandedSizes = portalStates.map { portal in
+            Self.expectedWindowSize(
+                for: portal,
+                in: display,
+                spacing: spacing,
+                isCollapsed: false
+            )
+        }
+        let collapsedIndices = Set(portalStates.indices.filter { portalStates[$0].isCollapsed })
+        guard let resolvedFrames = try PortalCollapseLayout.toggledFrames(
+            currentFrames: currentFrames,
+            expandedSizes: expandedSizes,
+            collapsedIndices: collapsedIndices,
+            toggledIndex: toggledIndex,
+            visibleFrame: display.visibleFrame,
+            minimumGap: spacing
+        ) else {
+            return false
+        }
+
+        var updatedPortals = portalStates
+        updatedPortals[toggledIndex].updateCollapsed(collapsed)
+        if let selectingTabID {
+            try updatedPortals[toggledIndex].selectTab(selectingTabID)
+        }
+        try updatedPortals[toggledIndex].recordUserPlacement(
+            frame: resolvedFrames[toggledIndex],
+            display: display
+        )
+        for index in updatedPortals.indices where index != toggledIndex {
+            let needsDisplaySnapshot = updatedPortals[index].placement.framesByDisplay[display.identity] == nil
+            if resolvedFrames[index] != currentFrames[index] || needsDisplaySnapshot {
+                try updatedPortals[index].recordDisplayPlacement(
+                    frame: resolvedFrames[index],
+                    display: display
+                )
+            }
+        }
+        try await store.save(updatedPortals)
+
+        portalStates = updatedPortals
+        pendingShowExpandPortals.remove(portalID)
+        for index in portalStates.indices {
+            let portal = portalStates[index]
+            placementSessions[portal.id] = try placementSession(for: portal)
+            spacingLayoutBaseFrames[portal.id] = resolvedFrames[index]
+        }
+        if selectingTabID != nil {
+            windows[portalID]?.updatePortal(portalStates[toggledIndex])
+            publishPortalMenu()
+        }
+
+        let changedIndices = portalStates.indices.filter { index in
+            resolvedFrames[index] != currentFrames[index] || index == toggledIndex
+        }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let shouldAnimate = animated && !reduceMotion
+        let isToggledInteracting = windows[portalID]?.isUserPlacementInteractionActive == true
+
+        if collapsed, !isToggledInteracting {
+            windows[portalID]?.setCollapsed(true)
+        }
+        var generationsByPortal: [PortalID: UInt64] = [:]
+        for index in changedIndices {
+            let id = portalStates[index].id
+            let generation = nextAnimationGeneration(for: id)
+            generationsByPortal[id] = generation
+            if shouldAnimate {
+                animatingCollapsePortals.insert(id)
+            } else {
+                animatingCollapsePortals.remove(id)
+            }
+        }
+
+        var appliedPortals = Set<PortalID>()
+        let applyTargets: () -> Void = { [weak self] in
+            guard let self else { return }
+            var deferredAny = false
+            for index in changedIndices {
+                let id = portalStates[index].id
+                let applied = windows[id]?.applySystemPlacement(
+                    frame: resolvedFrames[index],
+                    animated: shouldAnimate,
+                    useAnimationContext: shouldAnimate
+                ) ?? false
+                if applied {
+                    appliedPortals.insert(id)
+                } else {
+                    animatingCollapsePortals.remove(id)
+                    deferredTopologyPortals.insert(id)
+                    deferredAny = true
+                }
+            }
+            if deferredAny {
+                spacingLayoutNeedsRetry = true
+            }
+        }
+        let finishAnimationsIfCurrent: @MainActor () -> Void = { [weak self] in
+            guard let self else { return }
+            for (id, expectedGeneration) in generationsByPortal {
+                guard collapseAnimationGenerations[id] == expectedGeneration else {
+                    continue
+                }
+                animatingCollapsePortals.remove(id)
+                guard appliedPortals.contains(id),
+                      let latestPortal = portalStates.first(where: { $0.id == id }),
+                      !latestPortal.isCollapsed,
+                      windows[id]?.isCollapsed == true else {
+                    continue
+                }
+                if windows[id]?.isUserPlacementInteractionActive == true {
+                    deferredTopologyPortals.insert(id)
+                    spacingLayoutNeedsRetry = true
+                    continue
+                }
+                windows[id]?.setCollapsed(false)
+                windows[id]?.updatePortal(latestPortal)
+            }
+        }
+
+        if shouldAnimate {
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.22
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                applyTargets()
+            }, completionHandler: {
+                MainActor.assumeIsolated {
+                    finishAnimationsIfCurrent()
+                }
+            })
+        } else {
+            applyTargets()
+            finishAnimationsIfCurrent()
+        }
+        return true
     }
 
     func setPinned(_ isPinned: Bool, for portalID: PortalID) async {
@@ -668,6 +963,32 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
         // Restoring a key window is not a user request to lift it off the desktop.
         window.onActivationRequested = { [weak self] in
             self?.activatePortal(portal.id)
+        }
+        let windowEpoch = layoutEpoch
+        window.onToggleCollapse = { [weak self] in
+            guard let self else { return }
+            self.startTabMutationTask {
+                _ = await self.toggleCollapsed(
+                    for: portal.id,
+                    animated: true,
+                    expectedLayoutEpoch: windowEpoch
+                )
+            }
+        }
+        window.onExpandRequested = { [weak self] completion in
+            guard let self else {
+                completion(false)
+                return
+            }
+            self.startTabMutationTask {
+                let expanded = await self.setCollapsed(
+                    false,
+                    for: portal.id,
+                    animated: true,
+                    expectedLayoutEpoch: windowEpoch
+                )
+                completion(expanded)
+            }
         }
         window.updateAppearance(portalAppearance)
         window.configureUserPlacementConstraints(
@@ -795,8 +1116,47 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                 if let gridCapacity = pending.gridCapacity {
                     portal.updateGridCapacity(gridCapacity)
                 }
+                // Keep persisted height strictly aligned with collapse state.
+                // Pure drags during an in-flight collapse/expand animation may carry a stale
+                // height; normalize using the current display's logical height (top-anchored).
+                let normalizedFrame: NSRect
+                let tabBarHeight = PortalViewController.tabBarHeight
+                if portal.isCollapsed, pending.frame.height != tabBarHeight {
+                    normalizedFrame = NSRect(
+                        x: pending.frame.minX,
+                        y: pending.frame.maxY - tabBarHeight,
+                        width: pending.frame.width,
+                        height: tabBarHeight
+                    )
+                } else if !portal.isCollapsed, pending.gridCapacity == nil {
+                    let logicalHeight = spacingLayoutBaseFrames[portalID]?.height
+                    let targetHeight = (logicalHeight ?? 0) > tabBarHeight + 1
+                        ? logicalHeight!
+                        : portal.frame.height
+                    if pending.frame.height < targetHeight
+                        || animatingCollapsePortals.contains(portalID) {
+                        let usable = display.visibleFrame.insetBy(
+                            dx: portalAppearance.spacing.points,
+                            dy: portalAppearance.spacing.points
+                        )
+                        let proposedY = pending.frame.maxY - targetHeight
+                        let clampedY = usable.height >= targetHeight
+                            ? min(max(proposedY, usable.minY), usable.maxY - targetHeight)
+                            : proposedY
+                        normalizedFrame = NSRect(
+                            x: pending.frame.minX,
+                            y: clampedY,
+                            width: pending.frame.width,
+                            height: targetHeight
+                        )
+                    } else {
+                        normalizedFrame = pending.frame
+                    }
+                } else {
+                    normalizedFrame = pending.frame
+                }
                 let captured = try PlacementGeometry.capture(
-                    windowFrame: pending.frame,
+                    windowFrame: normalizedFrame,
                     visibleFrame: display.visibleFrame
                 )
                 let snappedFrame = try PlacementGeometry.restore(
@@ -812,12 +1172,12 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                 ) {
                     committedFrame = snappedFrame
                 } else if try isValidPortalFrame(
-                    pending.frame,
+                    normalizedFrame,
                     in: displaySnapshot,
                     excluding: portalID
                 ) {
                     // Grid snapping can push a boundary-flush drag past the edge gap.
-                    committedFrame = pending.frame
+                    committedFrame = normalizedFrame
                 } else {
                     clearPendingUserPlacement(
                         portalID: portalID,
@@ -960,7 +1320,27 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                   let index = portalStates.firstIndex(where: { $0.id == portalID }) else {
                 return
             }
-            var portal = portalStates[index]
+            let currentPortal = portalStates[index]
+            if currentPortal.isCollapsed {
+                let didExpand = try await applyCollapseChange(
+                    false,
+                    for: portalID,
+                    selectingTabID: tabID,
+                    animated: true
+                )
+                if didExpand {
+                    return
+                }
+                guard let refreshedIndex = portalStates.firstIndex(where: { $0.id == portalID }) else {
+                    return
+                }
+                var portal = portalStates[refreshedIndex]
+                guard portal.selectedTabID != tabID else { return }
+                try portal.selectTab(tabID)
+                try await commit(portal, at: refreshedIndex)
+                return
+            }
+            var portal = currentPortal
             try portal.selectTab(tabID)
             try await commit(portal, at: index)
         }
@@ -1166,7 +1546,18 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                         present(portal, transition: plannedTransition)
                     } else {
                         placementSessions[portal.id] = plannedTransition.session
+                        // Collapsing must drop window minSize/contentMinSize BEFORE applying the 40pt frame;
+                        // expanding keeps content hidden until the enlarged frame has been applied.
+                        if portal.isCollapsed, windows[portal.id]?.isCollapsed != true {
+                            windows[portal.id]?.setCollapsed(true)
+                        }
                         if windows[portal.id]?.applySystemPlacement(frame: frame) == true {
+                            _ = nextAnimationGeneration(for: portal.id)
+                            animatingCollapsePortals.remove(portal.id)
+                            if !portal.isCollapsed, windows[portal.id]?.isCollapsed == true {
+                                windows[portal.id]?.setCollapsed(false)
+                                windows[portal.id]?.updatePortal(portal)
+                            }
                             spacingLayoutBaseFrames[portal.id] = frame
                             deferredTopologyPortals.remove(portal.id)
                         } else {
@@ -1180,6 +1571,24 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                     deferredTopologyPortals.removeAll()
                     displayError = nil
                     spacingLayoutNeedsRetry = false
+                    if !pendingShowExpandPortals.isEmpty {
+                        let deferredExpands = pendingShowExpandPortals
+                        pendingShowExpandPortals.removeAll()
+                        let expectedEpoch = layoutEpoch
+                        for portalID in deferredExpands
+                        where portalStates.first(where: { $0.id == portalID })?.isCollapsed == true {
+                            startTabMutationTask { [weak self] in
+                                guard let self else { return }
+                                _ = await self.setCollapsed(
+                                    false,
+                                    for: portalID,
+                                    animated: true,
+                                    deferWhileBusy: true,
+                                    expectedLayoutEpoch: expectedEpoch
+                                )
+                            }
+                        }
+                    }
                 } else {
                     spacingLayoutNeedsRetry = true
                 }
@@ -1242,31 +1651,88 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
             )
             sessions[portal.id] = updatedSession
 
+            let spacing = portalAppearance.spacing.points
+            let usable = snapshot.primaryDescriptor.visibleFrame.insetBy(
+                dx: spacing,
+                dy: spacing
+            )
+            let idealExpanded = Self.expectedFrameSize(
+                for: portal.gridCapacity,
+                iconSize: portal.iconSize
+            )
+            let homeUsable = portal.placement.homeEntry.referenceVisibleFrame.insetBy(
+                dx: spacing,
+                dy: spacing
+            )
+            var portalSize = portal.frame.size
+            if portalSize.width < idealExpanded.width,
+               idealExpanded.width <= usable.width,
+               homeUsable.width < idealExpanded.width {
+                portalSize.width = idealExpanded.width
+            }
+            let minimumExpanded = NSWindow.frameRect(
+                forContentRect: NSRect(
+                    origin: .zero,
+                    size: PortalViewController.minimumContentSize(for: portal.iconLayout)
+                ),
+                styleMask: PortalWindow.windowStyleMask
+            ).size
+            if portal.isCollapsed {
+                portalSize.height = PortalViewController.tabBarHeight
+                if portalSize.width > usable.width {
+                    let minimumWidth = PortalViewController.minimumContentSize(for: portal.iconLayout).width
+                    if usable.width >= minimumWidth {
+                        portalSize.width = usable.width
+                    }
+                }
+            } else if portalSize.height < minimumExpanded.height {
+                portalSize.height = min(idealExpanded.height, usable.height)
+            } else if portalSize.height < idealExpanded.height,
+                      idealExpanded.height <= usable.height,
+                      portal.frame.width == idealExpanded.width || homeUsable.height < idealExpanded.height {
+                portalSize.height = idealExpanded.height
+            }
+            if !portal.isCollapsed,
+               let previousSnapshot = lastDisplaySnapshot,
+               previousSnapshot.primaryDisplay == snapshot.primaryDisplay,
+               previousSnapshot.primaryDescriptor.visibleFrame == snapshot.primaryDescriptor.visibleFrame,
+               let baseFrame = spacingLayoutBaseFrames[portal.id] {
+                if portalSize.width > usable.width,
+                   baseFrame.width <= usable.width,
+                   baseFrame.width >= minimumExpanded.width {
+                    portalSize.width = baseFrame.width
+                }
+                if portalSize.height > usable.height,
+                   baseFrame.height <= usable.height,
+                   baseFrame.height >= minimumExpanded.height {
+                    portalSize.height = baseFrame.height
+                }
+            }
             let source: (frame: NSRect, visibleFrame: NSRect)
             if let previousSnapshot = lastDisplaySnapshot,
                previousSnapshot.primaryDisplay == snapshot.primaryDisplay,
                let baseFrame = spacingLayoutBaseFrames[portal.id]
                     ?? windows[portal.id]?.presentedFrame {
                 source = (
-                    Self.frame(baseFrame, withSize: portal.frame.size),
+                    Self.frame(baseFrame, withSize: portalSize),
                     previousSnapshot.primaryDescriptor.visibleFrame
                 )
             } else if let primaryEntry = completeRememberedPrimaryLayout?[portal.id] {
                 source = (
-                    Self.frame(primaryEntry.absoluteFrame, withSize: portal.frame.size),
+                    Self.frame(primaryEntry.absoluteFrame, withSize: portalSize),
                     primaryEntry.referenceVisibleFrame
                 )
             } else if let previousSnapshot = lastDisplaySnapshot,
                       let baseFrame = spacingLayoutBaseFrames[portal.id]
                         ?? windows[portal.id]?.presentedFrame {
                 source = (
-                    Self.frame(baseFrame, withSize: portal.frame.size),
+                    Self.frame(baseFrame, withSize: portalSize),
                     previousSnapshot.primaryDescriptor.visibleFrame
                 )
             } else {
                 let homeEntry = portal.placement.homeEntry
                 source = (
-                    homeEntry.absoluteFrame,
+                    Self.frame(homeEntry.absoluteFrame, withSize: portalSize),
                     homeEntry.referenceVisibleFrame
                 )
             }
@@ -1277,28 +1743,69 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
             ))
         }
 
-        let fixedIndices = try PrimaryDisplayLayout.containedIndices(
-            in: candidates,
-            visibleFrame: snapshot.primaryDescriptor.visibleFrame,
-            minimumGap: portalAppearance.spacing.points
-        )
-        let repaired = try PrimaryDisplayLayout.repairOverflow(
-            candidateFrames: candidates,
-            fixedIndices: fixedIndices,
-            visibleFrame: snapshot.primaryDescriptor.visibleFrame,
-            minimumGap: portalAppearance.spacing.points,
-            minimumExposedHeight: PortalViewController.tabBarHeight
-        )
+        let rememberedCollapseMismatch = completeRememberedPrimaryLayout.map { layout in
+            portalStates.contains { portal in
+                guard let entry = layout[portal.id] else { return false }
+                let rememberedCollapsed = entry.absoluteFrame.height <= PortalViewController.tabBarHeight + 1
+                return rememberedCollapsed != portal.isCollapsed
+            }
+        } ?? false
         let finalFrames: [NSRect]
-        if lastDisplaySnapshot == nil,
-           let initialReflow = try PortalFrameReflow.reflowedFrames(
-                repaired,
+        if rememberedCollapseMismatch,
+           let layout = completeRememberedPrimaryLayout {
+            let rememberedReferences = try portalStates.compactMap { portal -> NSRect? in
+                guard let entry = layout[portal.id] else { return nil }
+                return try PrimaryDisplayLayout.projectTopLeft(
+                    frame: entry.absoluteFrame,
+                    from: entry.referenceVisibleFrame,
+                    to: snapshot.primaryDescriptor.visibleFrame
+                )
+            }
+            if rememberedReferences.count == portalStates.count,
+               let reflowed = try PortalFrameReflow.reflowedFrames(
+                    candidates,
+                    attachmentReferenceFrames: rememberedReferences,
+                    visibleFrame: snapshot.primaryDescriptor.visibleFrame,
+                    minimumGap: portalAppearance.spacing.points
+               ) {
+                finalFrames = reflowed
+            } else {
+                let fixedIndices = try PrimaryDisplayLayout.containedIndices(
+                    in: candidates,
+                    visibleFrame: snapshot.primaryDescriptor.visibleFrame,
+                    minimumGap: portalAppearance.spacing.points
+                )
+                finalFrames = try PrimaryDisplayLayout.repairOverflow(
+                    candidateFrames: candidates,
+                    fixedIndices: fixedIndices,
+                    visibleFrame: snapshot.primaryDescriptor.visibleFrame,
+                    minimumGap: portalAppearance.spacing.points,
+                    minimumExposedHeight: PortalViewController.tabBarHeight
+                )
+            }
+        } else {
+            let fixedIndices = try PrimaryDisplayLayout.containedIndices(
+                in: candidates,
                 visibleFrame: snapshot.primaryDescriptor.visibleFrame,
                 minimumGap: portalAppearance.spacing.points
-           ) {
-            finalFrames = initialReflow
-        } else {
-            finalFrames = repaired
+            )
+            let repaired = try PrimaryDisplayLayout.repairOverflow(
+                candidateFrames: candidates,
+                fixedIndices: fixedIndices,
+                visibleFrame: snapshot.primaryDescriptor.visibleFrame,
+                minimumGap: portalAppearance.spacing.points,
+                minimumExposedHeight: PortalViewController.tabBarHeight
+            )
+            if lastDisplaySnapshot == nil,
+               let initialReflow = try PortalFrameReflow.reflowedFrames(
+                    repaired,
+                    visibleFrame: snapshot.primaryDescriptor.visibleFrame,
+                    minimumGap: portalAppearance.spacing.points
+               ) {
+                finalFrames = initialReflow
+            } else {
+                finalFrames = repaired
+            }
         }
         return PrimaryDisplayLayoutPlan(
             frames: Dictionary(uniqueKeysWithValues: zip(portalStates.map(\.id), finalFrames)),
@@ -1320,7 +1827,11 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
 
     private func retryDeferredTopology(for portalID: PortalID) {
         guard deferredTopologyPortals.contains(portalID)
-                || spacingLayoutNeedsRetry else {
+                || spacingLayoutNeedsRetry
+                || !pendingShowExpandPortals.isEmpty
+                || animatingCollapsePortals.contains(portalID)
+                || (spacingLayoutBaseFrames[portalID] != nil
+                    && windows[portalID]?.presentedFrame != spacingLayoutBaseFrames[portalID]) else {
             return
         }
         reconcileDisplayTopology(displaySnapshotProvider())
@@ -1421,9 +1932,19 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
         )
     }
 
+    private func nextAnimationGeneration(for portalID: PortalID) -> UInt64 {
+        nextCollapseAnimationGeneration &+= 1
+        collapseAnimationGenerations[portalID] = nextCollapseAnimationGeneration
+        return nextCollapseAnimationGeneration
+    }
+
     private func runtimePortalFrames(excluding portalID: PortalID?) -> [NSRect] {
         portalStates.compactMap { portal in
             guard portal.id != portalID else { return nil }
+            if animatingCollapsePortals.contains(portal.id),
+               let baseFrame = spacingLayoutBaseFrames[portal.id] {
+                return baseFrame
+            }
             return windows[portal.id]?.presentedFrame ?? portal.frame
         }
     }
@@ -1444,7 +1965,20 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                 continue
             }
             let baseFrame = spacingLayoutBaseFrames[portal.id] ?? presentedFrame
-            entries.append(.init(id: portal.id, frame: baseFrame))
+            let minimumFrameSize = NSWindow.frameRect(
+                forContentRect: NSRect(
+                    origin: .zero,
+                    size: PortalViewController.minimumContentSize(for: portal.iconLayout)
+                ),
+                styleMask: PortalWindow.windowStyleMask
+            ).size
+            entries.append(.init(
+                id: portal.id,
+                frame: baseFrame,
+                isCollapsed: portal.isCollapsed,
+                minimumWidth: minimumFrameSize.width,
+                minimumHeight: minimumFrameSize.height
+            ))
         }
         return PortalLayoutPlanner.spacingPlan(
             snapshot: snapshot,
@@ -1464,6 +1998,7 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
         var entries: [PortalLayoutPlanner.IconSizeEntry] = []
         for portal in portals ?? portalStates {
             guard let currentFrame = referenceFrames?[portal.id]
+                    ?? spacingLayoutBaseFrames[portal.id]
                     ?? windows[portal.id]?.presentedFrame else {
                 continue
             }
@@ -1471,7 +2006,8 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
                 id: portal.id,
                 gridCapacity: portal.gridCapacity,
                 referenceFrame: currentFrame,
-                displayIdentity: preserveHomeDisplay ? portal.placement.homeDisplay : nil
+                displayIdentity: preserveHomeDisplay ? portal.placement.homeDisplay : nil,
+                isCollapsed: portal.isCollapsed
             ))
         }
         return PortalLayoutPlanner.iconSizePlan(
@@ -1558,6 +2094,7 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
             backgroundStyle: portal.backgroundStyle,
             gridCapacity: portal.gridCapacity,
             isPinned: portal.isPinned,
+            isCollapsed: portal.isCollapsed,
             sortOrder: portal.sortOrder,
             tint: portal.tint
         )
@@ -1572,6 +2109,9 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
         pendingUserPlacements.removeValue(forKey: portalID)
         pendingPlacementAttempts.removeValue(forKey: portalID)
         spacingLayoutBaseFrames.removeValue(forKey: portalID)
+        collapseAnimationGenerations.removeValue(forKey: portalID)
+        animatingCollapsePortals.remove(portalID)
+        pendingShowExpandPortals.remove(portalID)
     }
 
     private func publishPortalMenu() {
@@ -1600,7 +2140,8 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
         visibleFrame: NSRect,
         gridCapacity: GridCapacity,
         anchor: FrameResizeAnchor = .bottomLeft,
-        spacing: CGFloat = 0
+        spacing: CGFloat = 0,
+        isCollapsed: Bool = false
     ) -> NSRect {
         let usableFrame = visibleFrame.insetBy(dx: spacing, dy: spacing)
         let styleMask = PortalWindow.windowStyleMask
@@ -1612,9 +2153,10 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
             forContentRect: NSRect(origin: .zero, size: snappedContentSize),
             styleMask: styleMask
         ).size
+        let targetHeight = isCollapsed ? PortalViewController.tabBarHeight : snappedFrameSize.height
         let size = NSSize(
             width: min(snappedFrameSize.width, usableFrame.width),
-            height: min(snappedFrameSize.height, usableFrame.height)
+            height: min(targetHeight, usableFrame.height)
         )
         let proposedY = switch anchor {
         case .bottomLeft: frame.minY
@@ -1627,6 +2169,23 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
         return NSRect(origin: origin, size: size)
     }
 
+    private static func expectedWindowSize(
+        for portal: Portal,
+        in display: DisplayDescriptor,
+        spacing: CGFloat,
+        isCollapsed: Bool
+    ) -> CGSize {
+        frameFittingCapacity(
+            portal.frame,
+            iconLayout: portal.iconLayout,
+            visibleFrame: display.visibleFrame,
+            gridCapacity: portal.gridCapacity,
+            anchor: .topLeft,
+            spacing: spacing,
+            isCollapsed: isCollapsed
+        ).size
+    }
+
     private static func needsIconSizeResnap(
         _ portal: Portal,
         targetIconSize: IconSize
@@ -1634,21 +2193,28 @@ final class PortalCoordinator: PortalCoordinating, PanelPositionRepairing {
         if portal.iconSize != targetIconSize {
             return true
         }
-        let targetFrameSize = expectedFrameSize(
+        let expandedTarget = expectedFrameSize(
             for: portal.gridCapacity,
             iconSize: targetIconSize
         )
+        let targetFrameSize = portal.isCollapsed
+            ? NSSize(width: expandedTarget.width, height: PortalViewController.tabBarHeight)
+            : expandedTarget
         guard portal.frame.size != targetFrameSize else {
             return false
         }
         // v12 JSON omits icon size, so a stale frame from another preset still
         // matches that preset's geometry even after PortalStore injects targetIconSize.
         return [IconSize.small, .medium, .large].contains { otherSize in
-            otherSize != targetIconSize
-                && portal.frame.size == expectedFrameSize(
-                    for: portal.gridCapacity,
-                    iconSize: otherSize
-                )
+            guard otherSize != targetIconSize else { return false }
+            let otherExpanded = expectedFrameSize(
+                for: portal.gridCapacity,
+                iconSize: otherSize
+            )
+            let otherSizeRect = portal.isCollapsed
+                ? NSSize(width: otherExpanded.width, height: PortalViewController.tabBarHeight)
+                : otherExpanded
+            return portal.frame.size == otherSizeRect
         }
     }
 
