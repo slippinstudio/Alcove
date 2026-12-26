@@ -59,6 +59,40 @@ public enum PortalFrameReflow {
                 throw PortalFrameReflowError.invalidReferenceFrame(index: index)
             }
         }
+        return try reflowedFrames(
+            targetFrames,
+            attachmentReferenceFrames: attachmentReferenceFrames,
+            fixedObstacleFrames: [],
+            visibleFrame: visibleFrame,
+            minimumGap: minimumGap,
+            attachmentThreshold: attachmentThreshold
+        )
+    }
+
+    static func reflowedFrames(
+        _ targetFrames: [CGRect],
+        attachmentReferenceFrames: [CGRect],
+        fixedObstacleFrames: [CGRect],
+        visibleFrame: CGRect,
+        minimumGap: CGFloat,
+        attachmentThreshold: CGFloat = defaultAttachmentThreshold
+    ) throws -> [CGRect]? {
+        guard targetFrames.count == attachmentReferenceFrames.count else {
+            throw PortalFrameReflowError.mismatchedFrameCounts(
+                targets: targetFrames.count,
+                references: attachmentReferenceFrames.count
+            )
+        }
+        for (index, frame) in attachmentReferenceFrames.enumerated() {
+            guard frame.origin.x.isFinite,
+                  frame.origin.y.isFinite,
+                  frame.width.isFinite,
+                  frame.height.isFinite,
+                  frame.width >= 0,
+                  frame.height >= 0 else {
+                throw PortalFrameReflowError.invalidReferenceFrame(index: index)
+            }
+        }
         var placedFrames: [CGRect] = []
         for (index, targetFrame) in targetFrames.enumerated() {
             let intendedFrame = intendedFrame(
@@ -70,10 +104,11 @@ public enum PortalFrameReflow {
                 spacing: minimumGap,
                 attachmentThreshold: attachmentThreshold
             )
+            let obstacles = fixedObstacleFrames + placedFrames
             guard let placedFrame = try nearestLegalFrame(
                 to: intendedFrame,
                 visibleFrame: visibleFrame,
-                placedFrames: placedFrames,
+                placedFrames: obstacles,
                 minimumGap: minimumGap
             ) else {
                 return nil

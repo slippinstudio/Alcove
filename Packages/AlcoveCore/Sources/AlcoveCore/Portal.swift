@@ -110,6 +110,22 @@ public struct PlacementRecord: Equatable, Sendable {
         homePlacement = entry
     }
 
+    /// Records a system-coupled placement (for example, an accordion neighbor shifted during
+    /// another portal's collapse or expand) on `display` without changing `homeDisplay`.
+    public mutating func recordDisplayPlacement(
+        frame: CGRect,
+        display: DisplayDescriptor
+    ) throws {
+        let entry = try Self.capture(frame: frame, display: display)
+        guard frame.width > 0, frame.height > 0 else {
+            throw PlacementRecordError.nonPositiveFrameSize(display.identity)
+        }
+        framesByDisplay[display.identity] = entry
+        if display.identity == homeDisplay {
+            homePlacement = entry
+        }
+    }
+
     private static func capture(
         frame: CGRect,
         display: DisplayDescriptor
@@ -159,6 +175,7 @@ public struct Portal: Identifiable, Equatable, Sendable {
     public private(set) var backgroundStyle: PortalBackgroundStyle
     public private(set) var gridCapacity: GridCapacity
     public private(set) var isPinned: Bool
+    public private(set) var isCollapsed: Bool
     public private(set) var sortOrder: PortalSortOrder
     public private(set) var tint: PortalTint
 
@@ -179,6 +196,7 @@ public struct Portal: Identifiable, Equatable, Sendable {
         backgroundStyle: PortalBackgroundStyle = .highTransparency,
         gridCapacity: GridCapacity = .minimum,
         isPinned: Bool = false,
+        isCollapsed: Bool = false,
         sortOrder: PortalSortOrder = .name,
         tint: PortalTint = .default
     ) throws {
@@ -197,6 +215,7 @@ public struct Portal: Identifiable, Equatable, Sendable {
             backgroundStyle: backgroundStyle,
             gridCapacity: gridCapacity,
             isPinned: isPinned,
+            isCollapsed: isCollapsed,
             sortOrder: sortOrder,
             tint: tint
         )
@@ -212,6 +231,7 @@ public struct Portal: Identifiable, Equatable, Sendable {
         backgroundStyle: PortalBackgroundStyle = .highTransparency,
         gridCapacity: GridCapacity = .minimum,
         isPinned: Bool = false,
+        isCollapsed: Bool = false,
         sortOrder: PortalSortOrder = .name,
         tint: PortalTint = .default
     ) throws {
@@ -224,6 +244,7 @@ public struct Portal: Identifiable, Equatable, Sendable {
             backgroundStyle: backgroundStyle,
             gridCapacity: gridCapacity,
             isPinned: isPinned,
+            isCollapsed: isCollapsed,
             sortOrder: sortOrder,
             tint: tint
         )
@@ -239,6 +260,7 @@ public struct Portal: Identifiable, Equatable, Sendable {
         backgroundStyle: PortalBackgroundStyle = .highTransparency,
         gridCapacity: GridCapacity = .minimum,
         isPinned: Bool = false,
+        isCollapsed: Bool = false,
         sortOrder: PortalSortOrder = .name,
         tint: PortalTint = .default
     ) throws {
@@ -258,6 +280,7 @@ public struct Portal: Identifiable, Equatable, Sendable {
             backgroundStyle: backgroundStyle,
             gridCapacity: gridCapacity,
             isPinned: isPinned,
+            isCollapsed: isCollapsed,
             sortOrder: sortOrder,
             tint: tint
         )
@@ -273,6 +296,7 @@ public struct Portal: Identifiable, Equatable, Sendable {
         backgroundStyle: PortalBackgroundStyle = .highTransparency,
         gridCapacity: GridCapacity = .minimum,
         isPinned: Bool = false,
+        isCollapsed: Bool = false,
         sortOrder: PortalSortOrder = .name,
         tint: PortalTint = .default
     ) throws {
@@ -285,6 +309,7 @@ public struct Portal: Identifiable, Equatable, Sendable {
             backgroundStyle: backgroundStyle,
             gridCapacity: gridCapacity,
             isPinned: isPinned,
+            isCollapsed: isCollapsed,
             sortOrder: sortOrder,
             tint: tint
         )
@@ -300,6 +325,7 @@ public struct Portal: Identifiable, Equatable, Sendable {
         backgroundStyle: PortalBackgroundStyle = .highTransparency,
         gridCapacity: GridCapacity = .minimum,
         isPinned: Bool = false,
+        isCollapsed: Bool = false,
         sortOrder: PortalSortOrder = .name,
         tint: PortalTint = .default
     ) throws {
@@ -334,6 +360,7 @@ public struct Portal: Identifiable, Equatable, Sendable {
         self.backgroundStyle = backgroundStyle.normalizedSelection
         self.gridCapacity = gridCapacity
         self.isPinned = isPinned
+        self.isCollapsed = isCollapsed
         self.sortOrder = sortOrder
         self.tint = tint
     }
@@ -416,6 +443,23 @@ public struct Portal: Identifiable, Equatable, Sendable {
         } catch let error as PlacementRecordError {
             throw PortalError.invalidPlacement(error)
         }
+    }
+
+    /// Records a system-coupled frame on `display` without changing `placement.homeDisplay`.
+    public mutating func recordDisplayPlacement(
+        frame: CGRect,
+        display: DisplayDescriptor
+    ) throws {
+        do {
+            try placement.recordDisplayPlacement(frame: frame, display: display)
+        } catch let error as PlacementRecordError {
+            throw PortalError.invalidPlacement(error)
+        }
+    }
+
+    /// Updates whether the portal is collapsed to its header bar.
+    public mutating func updateCollapsed(_ isCollapsed: Bool) {
+        self.isCollapsed = isCollapsed
     }
 
     /// Replaces the app-owned icon-size preference.
